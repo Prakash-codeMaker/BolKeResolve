@@ -277,6 +277,10 @@ BolKeResolve/
 | [Implementation status](IMPLEMENTATION_STATUS.md) | Verified work and outstanding gates |
 | [Asset credits](ASSET_CREDITS.md) | Image and artwork source record |
 
+## Commission a similar workflow
+
+Need a voice-first support flow, transcript/evidence review workspace or safer case-management workflow? I take on scoped paid engineering tasks across APIs, AI workflows and backend systems. [View work and send a project brief](https://pcj-portfolio.vercel.app/start-a-project.html) · [Email](mailto:p9340297@gmail.com).
+
 ## Project status
 
 BolKeResolve is an actively developed MVP. The recorded automated suite has passed **360 tests and 129 additional subtests** in the packaged release checks. That does not replace live provider verification, deployed-browser testing, backup-restore testing, security review or legal/privacy review.
