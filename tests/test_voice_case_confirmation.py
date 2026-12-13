@@ -8,7 +8,8 @@ _TEST_DATA = tempfile.TemporaryDirectory(prefix="bolke-voice-confirm-")
 os.environ["BOLKE_DATA_DIR"] = _TEST_DATA.name
 
 from fastapi.testclient import TestClient  # noqa: E402
-from backend.main import app  # noqa: E402
+from starlette.requests import Request  # noqa: E402
+from backend.main import app, _voice_confirmation_owner, voice_case_confirmation_service  # noqa: E402
 
 
 TRANSCRIPT = (
@@ -19,13 +20,29 @@ TRANSCRIPT = (
 
 class VoiceCaseConfirmationFlowTests(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(app)
+        self.client = TestClient(app, headers={"user-agent": "testclient"})
+
+    def _owner_id(self):
+        scope = {
+            "type": "http", "http_version": "1.1", "method": "POST", "scheme": "http",
+            "path": "/", "raw_path": b"/", "query_string": b"",
+            "headers": [(b"user-agent", b"testclient")],
+            "client": ("testclient", 50000), "server": ("testserver", 80),
+        }
+        return _voice_confirmation_owner(Request(scope))
+
+    def _attestation(self, transcript=TRANSCRIPT):
+        return voice_case_confirmation_service.issue_transcription_attestation(
+            transcript, owner_id=self._owner_id()
+        )
 
     def _prepare_and_confirm(self, transcript=TRANSCRIPT):
+        attestation = self._attestation(transcript)
         prepared = self.client.post(
             "/api/voice/confirmation/prepare",
-            json={"transcript": transcript},
+            json={"transcript": transcript, "transcription_attestation": attestation},
         )
+        self.current_attestation = attestation
         self.assertEqual(prepared.status_code, 200, prepared.text)
         data = prepared.json()
         self.assertTrue(data["requires_confirmation"])
@@ -48,7 +65,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertTrue(token)
         return token, data
 
-    def _case_payload(self, *, transcript=TRANSCRIPT, token="", voice=True):
+    def _case_payload(self, *, transcript=TRANSCRIPT, token="", voice=True, attestation=None):
         return {
             "issue_type": "Refund not received",
             "merchant": "Zomato",
@@ -60,6 +77,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
             "description": transcript,
             "voice_input": voice,
             "voice_confirmation_token": token,
+            "voice_transcription_attestation": attestation if attestation is not None else getattr(self, "current_attestation", ""),
         }
 
     def test_full_voice_to_case_flow_requires_and_consumes_confirmation(self):
@@ -78,6 +96,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertEqual(replay.status_code, 409)
 
     def test_voice_case_with_numeric_fields_cannot_skip_confirmation(self):
+        self.current_attestation = self._attestation()
         response = self.client.post("/api/cases", json=self._case_payload())
         self.assertEqual(response.status_code, 409)
         self.assertIn("Confirm the amount", response.json()["detail"])
@@ -124,9 +143,39 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
     def test_typed_case_does_not_claim_to_be_voice_originated(self):
         response = self.client.post(
             "/api/cases",
-            json=self._case_payload(voice=False),
+            json=self._case_payload(voice=False, attestation=""),
         )
         self.assertEqual(response.status_code, 201, response.text)
+
+    def test_voice_case_cannot_be_saved_without_server_transcription_proof(self):
+        response = self.client.post(
+            "/api/cases",
+            json=self._case_payload(voice=True, attestation=""),
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("voice transcript proof", response.json()["detail"])
+
+    def test_prepare_requires_server_transcription_proof(self):
+        response = self.client.post(
+            "/api/voice/confirmation/prepare",
+            json={"transcript": TRANSCRIPT, "transcription_attestation": "x" * 48},
+        )
+        self.assertEqual(response.status_code, 409)
+
+    def test_transcription_proof_is_one_time_and_transcript_bound(self):
+        proof = self._attestation()
+        self.assertTrue(voice_case_confirmation_service.verify_transcription_attestation(
+            proof, TRANSCRIPT, owner_id=self._owner_id(), consume=False
+        ))
+        self.assertFalse(voice_case_confirmation_service.verify_transcription_attestation(
+            proof, TRANSCRIPT + " changed", owner_id=self._owner_id(), consume=False
+        ))
+        self.assertTrue(voice_case_confirmation_service.verify_transcription_attestation(
+            proof, TRANSCRIPT, owner_id=self._owner_id(), consume=True
+        ))
+        self.assertFalse(voice_case_confirmation_service.verify_transcription_attestation(
+            proof, TRANSCRIPT, owner_id=self._owner_id(), consume=False
+        ))
 
 
 class VoiceConfirmationFrontendTests(unittest.TestCase):
