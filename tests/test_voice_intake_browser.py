@@ -145,7 +145,12 @@ class VoiceIntakeBrowserTests(unittest.TestCase):
             self.assertEqual(len(saved), 1)
             self.assertEqual(saved[0]["amount"], 850)
             self.assertIn("Zomato", saved[0]["merchant"])
-            self.assertIn("482719", saved[0]["description"])
+            detail_response = page.request.get(
+                self.base_url + "/api/cases/" + saved[0]["case_id"]
+            )
+            self.assertEqual(detail_response.status, 200)
+            detail = detail_response.json()
+            self.assertIn("482719", detail["description"])
         finally:
             context.close()
 
