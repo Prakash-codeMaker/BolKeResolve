@@ -1,0 +1,468 @@
+{
+  "title": "ShopVoice synthetic commerce Hinglish test set",
+  "version": "1.0",
+  "text_authorship": "Original phrases authored for this repository. No customer data or third-party transcript set used.",
+  "speech_generation": {
+    "model": "Indus-Labs/indus-pocket-tts",
+    "license": "CC-BY-4.0",
+    "attribution": "Indus-Labs, https://huggingface.co/Indus-Labs/indus-pocket-tts",
+    "runtime": "kyutai-labs/pocket-tts commit 0c2db3b",
+    "note": "One synthetic voice; not real-caller audio."
+  },
+  "count": 48,
+  "cases": [
+    {
+      "id": "TRK01",
+      "category": "tracking_delivery",
+      "text": "मेरा order number 482719 है, delivery status बता दीजिए।",
+      "anchors": [
+        "482719",
+        "delivery status"
+      ]
+    },
+    {
+      "id": "TRK02",
+      "category": "tracking_delivery",
+      "text": "Order ID 739105 का parcel अभी कहाँ पहुँचा है?",
+      "anchors": [
+        "739105",
+        "order id"
+      ]
+    },
+    {
+      "id": "TRK03",
+      "category": "tracking_delivery",
+      "text": "मेरा package 12 September को dispatch हुआ था, अभी तक नहीं आया।",
+      "anchors": [
+        "12 september",
+        "dispatch"
+      ]
+    },
+    {
+      "id": "TRK04",
+      "category": "tracking_delivery",
+      "text": "Delivery address में flat number 804, A wing add कर दीजिए।",
+      "anchors": [
+        "804",
+        "a wing"
+      ]
+    },
+    {
+      "id": "TRK05",
+      "category": "tracking_delivery",
+      "text": "मुझे आज शाम 6 बजे तक parcel चाहिए, क्या possible है?",
+      "anchors": [
+        "6 बजे",
+        "parcel"
+      ]
+    },
+    {
+      "id": "TRK06",
+      "category": "tracking_delivery",
+      "text": "Courier partner ने wrong PIN code 411014 update कर दिया है।",
+      "anchors": [
+        "411014",
+        "pin code"
+      ]
+    },
+    {
+      "id": "TRK07",
+      "category": "tracking_delivery",
+      "text": "मैं order 615284 का tracking link WhatsApp पर चाहता हूँ।",
+      "anchors": [
+        "615284",
+        "tracking link",
+        "whatsapp"
+      ]
+    },
+    {
+      "id": "TRK08",
+      "category": "tracking_delivery",
+      "text": "Status delivered दिखा रहा है, लेकिन मेरा parcel मिला नहीं।",
+      "anchors": [
+        "status delivered",
+        "parcel"
+      ]
+    },
+    {
+      "id": "RET01",
+      "category": "returns_refunds",
+      "text": "मुझे order 846291 cancel करना है, अभी packed भी नहीं हुआ।",
+      "anchors": [
+        "846291",
+        "cancel"
+      ]
+    },
+    {
+      "id": "RET02",
+      "category": "returns_refunds",
+      "text": "Return request submit की थी, pickup अभी तक schedule नहीं हुआ।",
+      "anchors": [
+        "return request",
+        "pickup"
+      ]
+    },
+    {
+      "id": "RET03",
+      "category": "returns_refunds",
+      "text": "Refund amount 2,499 रुपये मेरे UPI में कब आएगा?",
+      "anchors": [
+        "2,499",
+        "upi"
+      ]
+    },
+    {
+      "id": "RET04",
+      "category": "returns_refunds",
+      "text": "गलत size आया है, मुझे XL की जगह M चाहिए।",
+      "anchors": [
+        "xl",
+        "m"
+      ]
+    },
+    {
+      "id": "RET05",
+      "category": "returns_refunds",
+      "text": "Product damaged है, replacement नहीं, मुझे refund चाहिए।",
+      "anchors": [
+        "product damaged",
+        "replacement",
+        "refund"
+      ]
+    },
+    {
+      "id": "RET06",
+      "category": "returns_refunds",
+      "text": "मैंने दो items मंगाए थे, लेकिन package में एक ही मिला।",
+      "anchors": [
+        "दो items",
+        "एक ही"
+      ]
+    },
+    {
+      "id": "RET07",
+      "category": "returns_refunds",
+      "text": "Cancellation के बाद भी 799 रुपये debit हो गए।",
+      "anchors": [
+        "799",
+        "debit"
+      ]
+    },
+    {
+      "id": "RET08",
+      "category": "returns_refunds",
+      "text": "Return pickup के लिए कल दोपहर 2 बजे available हूँ।",
+      "anchors": [
+        "2 बजे",
+        "available"
+      ]
+    },
+    {
+      "id": "PRD01",
+      "category": "product_catalogue",
+      "text": "Samsung Galaxy M55 5G का 256 GB variant available है क्या?",
+      "anchors": [
+        "samsung galaxy",
+        "m55",
+        "5g",
+        "256 gb"
+      ]
+    },
+    {
+      "id": "PRD02",
+      "category": "product_catalogue",
+      "text": "Noise Buds X Prime में active noise cancellation है?",
+      "anchors": [
+        "noise buds",
+        "x prime",
+        "active noise cancellation"
+      ]
+    },
+    {
+      "id": "PRD03",
+      "category": "product_catalogue",
+      "text": "मुझे iPhone 16 के लिए transparent back cover चाहिए।",
+      "anchors": [
+        "iphone 16",
+        "transparent back cover"
+      ]
+    },
+    {
+      "id": "PRD04",
+      "category": "product_catalogue",
+      "text": "Nike Air Max size 9 black color में मिलेंगे?",
+      "anchors": [
+        "nike air max",
+        "size 9",
+        "black"
+      ]
+    },
+    {
+      "id": "PRD05",
+      "category": "product_catalogue",
+      "text": "इस laptop में 16 GB RAM और 1 TB SSD है क्या?",
+      "anchors": [
+        "16 gb ram",
+        "1 tb ssd"
+      ]
+    },
+    {
+      "id": "PRD06",
+      "category": "product_catalogue",
+      "text": "boAt Airdopes 141 की battery backup कितनी है?",
+      "anchors": [
+        "airdopes 141",
+        "battery backup"
+      ]
+    },
+    {
+      "id": "PRD07",
+      "category": "product_catalogue",
+      "text": "मुझे cotton kurti size 42 में चाहिए, color navy blue हो।",
+      "anchors": [
+        "cotton kurti",
+        "size 42",
+        "navy blue"
+      ]
+    },
+    {
+      "id": "PRD08",
+      "category": "product_catalogue",
+      "text": "Product का model number QX-204 है, warranty कितने साल की है?",
+      "anchors": [
+        "qx 204",
+        "warranty"
+      ]
+    },
+    {
+      "id": "PAY01",
+      "category": "payments_pricing",
+      "text": "Payment UPI से किया था, transaction ID 928374651020 है।",
+      "anchors": [
+        "payment upi",
+        "928374651020",
+        "transaction id"
+      ]
+    },
+    {
+      "id": "PAY02",
+      "category": "payments_pricing",
+      "text": "Checkout पर coupon SAVE20 apply नहीं हो रहा है।",
+      "anchors": [
+        "coupon save20",
+        "checkout"
+      ]
+    },
+    {
+      "id": "PAY03",
+      "category": "payments_pricing",
+      "text": "मेरे card से 3,499 रुपये दो बार charge हो गए।",
+      "anchors": [
+        "3,499",
+        "card",
+        "दो बार"
+      ]
+    },
+    {
+      "id": "PAY04",
+      "category": "payments_pricing",
+      "text": "Cash on delivery option मेरे PIN code पर क्यों नहीं आ रहा?",
+      "anchors": [
+        "cash on delivery",
+        "pin code"
+      ]
+    },
+    {
+      "id": "PAY05",
+      "category": "payments_pricing",
+      "text": "EMI तीन महीने की चाहिए, HDFC credit card available है?",
+      "anchors": [
+        "emi",
+        "तीन महीने",
+        "hdfc credit card"
+      ]
+    },
+    {
+      "id": "PAY06",
+      "category": "payments_pricing",
+      "text": "Order total 5,999 रुपये था, लेकिन invoice 6,499 का बना है।",
+      "anchors": [
+        "5,999",
+        "6,499",
+        "invoice"
+      ]
+    },
+    {
+      "id": "PAY07",
+      "category": "payments_pricing",
+      "text": "Promo code NEWUSER150 लगाने पर भी discount नहीं दिख रहा।",
+      "anchors": [
+        "newuser150",
+        "discount"
+      ]
+    },
+    {
+      "id": "PAY08",
+      "category": "payments_pricing",
+      "text": "Payment failed हुआ, लेकिन bank account से amount कट गया।",
+      "anchors": [
+        "payment failed",
+        "bank account"
+      ]
+    },
+    {
+      "id": "ACC01",
+      "category": "account_support",
+      "text": "App में login OTP 472916 आया है, लेकिन verify नहीं हो रहा।",
+      "anchors": [
+        "login otp",
+        "472916",
+        "verify"
+      ]
+    },
+    {
+      "id": "ACC02",
+      "category": "account_support",
+      "text": "मेरा registered mobile number 9876543210 change करना है।",
+      "anchors": [
+        "registered mobile number",
+        "9876543210"
+      ]
+    },
+    {
+      "id": "ACC03",
+      "category": "account_support",
+      "text": "Customer support ने ticket ID 563821 दी थी, उसका update चाहिए।",
+      "anchors": [
+        "ticket id",
+        "563821",
+        "update"
+      ]
+    },
+    {
+      "id": "ACC04",
+      "category": "account_support",
+      "text": "मुझे invoice PDF email पर भेज दीजिए।",
+      "anchors": [
+        "invoice pdf",
+        "email"
+      ]
+    },
+    {
+      "id": "ACC05",
+      "category": "account_support",
+      "text": "Warranty claim के लिए serial number SN-48A-920 भेज रहा हूँ।",
+      "anchors": [
+        "warranty claim",
+        "sn 48a 920"
+      ]
+    },
+    {
+      "id": "ACC06",
+      "category": "account_support",
+      "text": "My account is blocked, please help me reset the password.",
+      "anchors": [
+        "account is blocked",
+        "reset the password"
+      ]
+    },
+    {
+      "id": "ACC07",
+      "category": "account_support",
+      "text": "मुझे same product की two units एक ही address पर चाहिए।",
+      "anchors": [
+        "same product",
+        "two units"
+      ]
+    },
+    {
+      "id": "ACC08",
+      "category": "account_support",
+      "text": "Order 882640 पर gift wrap add कर दीजिए।",
+      "anchors": [
+        "882640",
+        "gift wrap"
+      ]
+    },
+    {
+      "id": "CON01",
+      "category": "code_switching",
+      "text": "भाई, मेरा order अभी भी processing में है, कोई update मिला?",
+      "anchors": [
+        "order",
+        "processing",
+        "update"
+      ]
+    },
+    {
+      "id": "CON02",
+      "category": "code_switching",
+      "text": "मैंने yesterday payment किया था, लेकिन confirmation message नहीं आया।",
+      "anchors": [
+        "yesterday",
+        "payment",
+        "confirmation message"
+      ]
+    },
+    {
+      "id": "CON03",
+      "category": "code_switching",
+      "text": "Please मेरा delivery slot कल morning से evening कर दीजिए।",
+      "anchors": [
+        "delivery slot",
+        "morning",
+        "evening"
+      ]
+    },
+    {
+      "id": "CON04",
+      "category": "code_switching",
+      "text": "मुझे invoice में GST number और company name correct करवाना है।",
+      "anchors": [
+        "invoice",
+        "gst number",
+        "company name"
+      ]
+    },
+    {
+      "id": "CON05",
+      "category": "code_switching",
+      "text": "आप replacement request को priority पर process कर सकते हैं?",
+      "anchors": [
+        "replacement request",
+        "priority",
+        "process"
+      ]
+    },
+    {
+      "id": "CON06",
+      "category": "code_switching",
+      "text": "मेरा wallet balance 1,250 रुपये है, उसे next order में use करना है।",
+      "anchors": [
+        "wallet balance",
+        "1,250",
+        "next order"
+      ]
+    },
+    {
+      "id": "CON07",
+      "category": "code_switching",
+      "text": "App crash हो रहा है जब मैं add to cart button दबाता हूँ।",
+      "anchors": [
+        "app crash",
+        "add to cart",
+        "button"
+      ]
+    },
+    {
+      "id": "CON08",
+      "category": "code_switching",
+      "text": "मुझे agent से बात करनी है, chatbot से issue solve नहीं हुआ।",
+      "anchors": [
+        "agent",
+        "chatbot",
+        "issue solve"
+      ]
+    }
+  ]
+}
