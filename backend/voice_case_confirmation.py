@@ -130,16 +130,18 @@ class VoiceCaseConfirmationService:
                     continue
 
         canonical_amount = ""
-        if not any(item.get("field") == "amount" for item in conflicts):
-            if len(explicit_amounts) == 1:
-                canonical_amount = format(next(iter(explicit_amounts)), "f")
-            elif not explicit_amounts and extracted_amount is not None:
-                try:
-                    canonical_amount = format(
-                        Decimal(str(extracted_amount)).quantize(Decimal("0.01")), "f"
-                    )
-                except (InvalidOperation, ValueError):
-                    canonical_amount = ""
+        # One explicit currency marker wins over generic contextual candidates
+        # such as an order number near the word "order". If two explicit
+        # currency-marked amounts exist, do not choose between them.
+        if len(explicit_amounts) == 1:
+            canonical_amount = format(next(iter(explicit_amounts)), "f")
+        elif not explicit_amounts and not any(item.get("field") == "amount" for item in conflicts) and extracted_amount is not None:
+            try:
+                canonical_amount = format(
+                    Decimal(str(extracted_amount)).quantize(Decimal("0.01")), "f"
+                )
+            except (InvalidOperation, ValueError):
+                canonical_amount = ""
         if canonical_amount:
             candidates.append((SlotType.CASE_AMOUNT, canonical_amount))
             seen.add((SlotType.CASE_AMOUNT.value, canonical_amount))
