@@ -29,7 +29,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertEqual(prepared.status_code, 200, prepared.text)
         data = prepared.json()
         self.assertTrue(data["requires_confirmation"])
-        self.assertGreaterEqual(len(data["slots"]), 2)
+        self.assertGreaterEqual(len(data["slots"]), 2, repr(data))
 
         token = ""
         for slot in data["slots"]:
