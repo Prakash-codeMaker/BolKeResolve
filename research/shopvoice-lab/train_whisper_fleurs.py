@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Bounded CPU Whisper-tiny LoRA fine-tuning smoke test on Hindi FLEURS.
+
+This script deliberately reports small-subset metrics as a smoke experiment.
+It never presents synthetic speech or a small benchmark as production ASR.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import platform
+import random
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from datasets import Audio, Dataset, load_dataset
+from jiwer import cer, wer
+from peft import LoraConfig, get_peft_model
+from transformers import (
+    Seq2SeqTrainer,
+    Seq2SeqTrainingArguments,
+    WhisperForConditionalGeneration,
+    WhisperProcessor,
+)
+
+MODEL_ID = "openai/whisper-tiny"
+DATASET_ID = "google/fleurs"
+DATASET_CONFIG = "hi_in"
+LANGUAGE = "hindi"
+SAMPLE_RATE = 16_000
+SEED = 42
+
+
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument("--train-limit", type=int, default=48)
+    p.add_argument("--validation-limit", type=int, default=12)
+    p.add_argument("--test-limit", type=int, default=12)
+    p.add_argument("--max-steps", type=int, default=20)
+    p.add_argument("--output-dir", default="outputs/shopvoice-whisper-smoke")
+    p.add_argument("--model", default=MODEL_ID)
+    return p.parse_args()
+
+
+def load_examples(split: str, limit: int):
+    """Stream just the needed rows instead of downloading the complete split."""
+    stream = load_dataset(DATASET_ID, DATASET_CONFIG, split=split, streaming=True)
+    stream = stream.cast_column("audio", Audio(sampling_rate=SAMPLE_RATE))
+    rows = []
+    for item in stream:
+        audio = item["audio"]
+        text = (item.get("transcription") or "").strip()
+        if not text or audio is None:
+            continue
+        arr = np.asarray(audio["array"], dtype=np.float32)
+        if arr.ndim == 2:
+            arr = arr.mean(axis=0 if arr.shape[0] <= 2 else 1)
+        if arr.ndim != 1 or len(arr) < SAMPLE_RATE // 2:
+            continue
+        rows.append({"audio": arr, "text": text, "sampling_rate": SAMPLE_RATE})
+        if len(rows) >= limit:
+            break
+    if len(rows) < limit:
+        print(f"WARNING: split={split} yielded {len(rows)} of {limit} requested examples", flush=True)
+    if not rows:
+        raise RuntimeError(f"No usable examples were loaded from FLEURS split {split}")
+    return rows
+
+
+def featurize(rows, processor):
+    prepared = []
+    for i, row in enumerate(rows):
+        features = processor.feature_extractor(
+            row["audio"], sampling_rate=row["sampling_rate"]
+        ).input_features[0]
+        labels = processor.tokenizer(row["text"]).input_ids
+        prepared.append({
+            "input_features": np.asarray(features, dtype=np.float32),
+            "labels": labels,
+            "reference_text": row["text"],
+        })
+        if (i + 1) % 16 == 0:
+            print(f"Prepared {i + 1}/{len(rows)} clips", flush=True)
+    return Dataset.from_list(prepared)
+
+
+class SpeechCollator:
+    def __init__(self, processor):
+        self.processor = processor
+
+    def __call__(self, features):
+        x = self.processor.feature_extractor.pad(
+            [{"input_features": f["input_features"]} for f in features],
+            return_tensors="pt",
+        )
+        y = self.processor.tokenizer.pad(
+            [{"input_ids": f["labels"]} for f in features],
+            return_tensors="pt",
+        )
+        labels = y["input_ids"].masked_fill(y["attention_mask"].ne(1), -100)
+        if (labels[:, 0] == self.processor.tokenizer.bos_token_id).all():
+            labels = labels[:, 1:]
+        x["labels"] = labels
+        return x
+
+
+def score_model(model, dataset, processor, split_name, output_dir):
+    model.eval()
+    refs, hyps = [], []
+    for i, sample in enumerate(dataset):
+        input_features = torch.tensor(
+            sample["input_features"], dtype=torch.float32
+        ).unsqueeze(0)
+        with torch.inference_mode():
+            pred_ids = model.generate(
+                input_features,
+                max_new_tokens=96,
+                num_beams=1,
+            )
+        hyp = processor.tokenizer.batch_decode(pred_ids, skip_special_tokens=True)[0]
+        refs.append(sample["reference_text"])
+        hyps.append(hyp)
+        print(f"{split_name}: decoded {i + 1}/{len(dataset)}", flush=True)
+
+    metrics = {
+        "split": split_name,
+        "n": len(refs),
+        "wer": float(wer(refs, hyps)),
+        "cer": float(cer(refs, hyps)),
+    }
+    out = Path(output_dir)
+    (out / f"{split_name}_metrics.json").write_text(
+        json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with (out / f"{split_name}_predictions.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=["reference", "prediction"])
+        writer.writeheader()
+        writer.writerows(
+            {"reference": r, "prediction": h} for r, h in zip(refs, hyps)
+        )
+    print("METRICS", json.dumps(metrics, ensure_ascii=False), flush=True)
+    return metrics
+
+
+def main():
+    args = parse_args()
+    if args.max_steps < 1 or min(args.train_limit, args.validation_limit, args.test_limit) < 1:
+        raise SystemExit("All sample limits and max-steps must be positive.")
+    random.seed(SEED)
+    np.random.seed(SEED)
+    torch.manual_seed(SEED)
+    torch.set_num_threads(min(4, os.cpu_count() or 1))
+    device = torch.device("cpu")
+    print(
+        "ENVIRONMENT",
+        json.dumps({
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "cpu_count": os.cpu_count(),
+            "device": str(device),
+            "cuda_available": torch.cuda.is_available(),
+        }),
+        flush=True,
+    )
+
+    t0 = time.time()
+    out = Path(args.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    print("LOADING_FLEURS", flush=True)
+    train_rows = load_examples("train", args.train_limit)
+    valid_rows = load_examples("validation", args.validation_limit)
+    test_rows = load_examples("test", args.test_limit)
+
+    print("LOADING_PROCESSOR_AND_MODEL", args.model, flush=True)
+    processor = WhisperProcessor.from_pretrained(
+        args.model, language=LANGUAGE, task="transcribe"
+    )
+    model = WhisperForConditionalGeneration.from_pretrained(args.model)
+    decoder_prompt = processor.get_decoder_prompt_ids(
+        language=LANGUAGE, task="transcribe"
+    )
+    model.generation_config.language = LANGUAGE
+    model.generation_config.task = "transcribe"
+    model.generation_config.forced_decoder_ids = decoder_prompt
+    model.config.use_cache = True
+
+    print("FEATURE_EXTRACTION", flush=True)
+    train_ds = featurize(train_rows, processor)
+    valid_ds = featurize(valid_rows, processor)
+    test_ds = featurize(test_rows, processor)
+
+    # Baselines are collected before any gradient updates.
+    baseline_valid = score_model(model, valid_ds, processor, "baseline_validation", out)
+    baseline_test = score_model(model, test_ds, processor, "baseline_test", out)
+
+    model.config.use_cache = False
+    lora = LoraConfig(
+        r=8,
+        lora_alpha=16,
+        lora_dropout=0.05,
+        target_modules=["q_proj", "v_proj"],
+        bias="none",
+    )
+    model = get_peft_model(model, lora)
+    model.print_trainable_parameters()
+
+    training_args = Seq2SeqTrainingArguments(
+        output_dir=str(out / "trainer"),
+        per_device_train_batch_size=1,
+        per_device_eval_batch_size=1,
+        gradient_accumulation_steps=2,
+        learning_rate=1e-4,
+        warmup_steps=max(1, min(3, args.max_steps // 5)),
+        max_steps=args.max_steps,
+        logging_steps=1,
+        save_strategy="no",
+        eval_strategy="no",
+        fp16=False,
+        bf16=False,
+        gradient_checkpointing=False,
+        report_to="none",
+        remove_unused_columns=False,
+        dataloader_num_workers=0,
+        optim="adamw_torch",
+        seed=SEED,
+        data_seed=SEED,
+    )
+    trainer = Seq2SeqTrainer(
+        model=model,
+        args=training_args,
+        train_dataset=train_ds,
+        data_collator=SpeechCollator(processor),
+    )
+    print("TRAIN_START", json.dumps({"max_steps": args.max_steps}), flush=True)
+    train_result = trainer.train()
+    train_seconds = time.time() - t0
+    print("TRAIN_DONE", json.dumps(train_result.metrics), flush=True)
+
+    trainer.model.config.use_cache = True
+    trainer.save_model(str(out / "adapter"))
+    processor.save_pretrained(str(out / "processor"))
+    (out / "training_log_history.json").write_text(
+        json.dumps(trainer.state.log_history, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    adapted_valid = score_model(
+        trainer.model, valid_ds, processor, "adapted_validation", out
+    )
+    adapted_test = score_model(
+        trainer.model, test_ds, processor, "adapted_test", out
+    )
+
+    summary = {
+        "experiment": "whisper-tiny-lora-hindi-fleurs-cpu-smoke",
+        "base_model": args.model,
+        "dataset": f"{DATASET_ID}:{DATASET_CONFIG}",
+        "train_examples": len(train_ds),
+        "validation_examples": len(valid_ds),
+        "test_examples": len(test_ds),
+        "training_steps": int(trainer.state.global_step),
+        "training_seconds": round(train_seconds, 2),
+        "compute": "GitHub-hosted CPU runner; no GPU",
+        "baseline_validation": baseline_valid,
+        "adapted_validation": adapted_valid,
+        "baseline_test": baseline_test,
+        "adapted_test": adapted_test,
+        "test_wer_delta_adapted_minus_baseline": round(
+            adapted_test["wer"] - baseline_test["wer"], 6
+        ),
+        "test_cer_delta_adapted_minus_baseline": round(
+            adapted_test["cer"] - baseline_test["cer"], 6
+        ),
+        "limitations": [
+            "Small FLEURS Hindi read-speech sample; not a commerce-domain benchmark.",
+            "CPU smoke run with a small number of optimizer steps.",
+            "No real-world Hinglish, product-entity or noisy-field performance is claimed.",
+            "A positive error delta means fine-tuning worsened the metric.",
+        ],
+        "seed": SEED,
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "transformers": __import__("transformers").__version__,
+        "datasets": __import__("datasets").__version__,
+        "peft": __import__("peft").__version__,
+    }
+    (out / "comparison_summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("FINAL_SUMMARY", json.dumps(summary, ensure_ascii=False), flush=True)
+
+
+if __name__ == "__main__":
+    main()
