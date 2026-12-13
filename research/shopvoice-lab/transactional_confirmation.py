@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import math
 import re
 import secrets
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Mapping
@@ -60,6 +61,7 @@ class ConfirmationReceipt:
     slot_type: str
     candidate_fingerprint: str
     issued_at_utc: str
+    expires_at_utc: str
 
 
 @dataclass
@@ -85,13 +87,16 @@ class TransactionalConfirmationGate:
         "nahi", "nahin", "nahee", "galat hai", "sahi nahi hai",
     }
 
-    def __init__(self, *, minimum_calibrated_confidence: float = 0.75, max_attempts: int = 3):
+    def __init__(self, *, minimum_calibrated_confidence: float = 0.75, max_attempts: int = 3, receipt_ttl_seconds: int = 120):
         if not 0.0 <= minimum_calibrated_confidence <= 1.0:
             raise ValueError("minimum_calibrated_confidence must be between 0 and 1")
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
+        if receipt_ttl_seconds < 1:
+            raise ValueError("receipt_ttl_seconds must be at least 1")
         self.minimum_calibrated_confidence = minimum_calibrated_confidence
         self.max_attempts = max_attempts
+        self.receipt_ttl_seconds = receipt_ttl_seconds
         self._audit_key = secrets.token_bytes(32)
         self._consumed_receipts: set[str] = set()
 
@@ -99,8 +104,11 @@ class TransactionalConfirmationGate:
     def _utc_now() -> str:
         return datetime.now(timezone.utc).isoformat()
 
-    def _fingerprint(self, slot_type: SlotType, value: str) -> str:
-        payload = f"{slot_type.value}\0{value}".encode("utf-8")
+    def _fingerprint(self, slot_type: SlotType, value: str, context: Mapping[str, str] | None = None) -> str:
+        payload = json.dumps(
+            {"slot_type": slot_type.value, "value": value, "context": dict(sorted((context or {}).items()))},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
         return hmac.new(self._audit_key, payload, hashlib.sha256).hexdigest()
 
     @staticmethod
@@ -172,7 +180,7 @@ class TransactionalConfirmationGate:
             return " ".join(value)
         if slot_type in {SlotType.PAYMENT_AMOUNT, SlotType.REFUND_AMOUNT}:
             amount = Decimal(value)
-            return f"INR {amount:,.2f}"
+            return f"{amount:,.2f}"
         if slot_type == SlotType.QUANTITY:
             return str(value)
         return value
@@ -194,9 +202,13 @@ class TransactionalConfirmationGate:
         elif slot_type == SlotType.QUANTITY:
             subject = f"quantity {spoken}"
         elif slot_type == SlotType.PAYMENT_AMOUNT:
-            subject = f"payment of {spoken} to {context['payee']}"
+            currency = context["currency"].upper()
+            symbol = {"INR": "₹", "USD": "US$", "EUR": "€", "GBP": "£"}.get(currency, currency + " ")
+            subject = f"payment of {symbol}{spoken} ({currency}) to {context['payee']}"
         elif slot_type == SlotType.REFUND_AMOUNT:
-            subject = f"refund amount of {spoken}"
+            currency = context.get("currency", "INR").upper()
+            symbol = {"INR": "₹", "USD": "US$", "EUR": "€", "GBP": "£"}.get(currency, currency + " ")
+            subject = f"refund amount of {symbol}{spoken} ({currency})"
         else:
             raise ValueError("OTP cannot be spoken")
         return (
@@ -257,11 +269,15 @@ class TransactionalConfirmationGate:
             )
 
         safe_context = {str(k): str(v).strip() for k, v in (context or {}).items()}
-        if slot == SlotType.PAYMENT_AMOUNT and not safe_context.get("payee"):
+        if slot == SlotType.PAYMENT_AMOUNT and (
+            not safe_context.get("payee")
+            or not safe_context.get("currency")
+            or not re.fullmatch(r"[A-Z]{3}", safe_context.get("currency", "").upper())
+        ):
             return GateResult(
                 status=GateStatus.BLOCKED_CONTEXT,
-                prompt="I need the recipient name before I can ask you to confirm this payment.",
-                reason_code="PAYMENT_RECIPIENT_REQUIRED",
+                prompt="I need the payment recipient and a valid three-letter currency code before confirmation.",
+                reason_code="PAYMENT_RECIPIENT_AND_CURRENCY_REQUIRED",
                 audit_record=self._audit(
                     session_id=None, slot_type=slot, status=GateStatus.BLOCKED_CONTEXT,
                     attempt=1, fingerprint=None, reason_code="PAYMENT_RECIPIENT_REQUIRED",
@@ -269,7 +285,7 @@ class TransactionalConfirmationGate:
             )
 
         session_id = str(uuid.uuid4())
-        fingerprint = self._fingerprint(slot, value)
+        fingerprint = self._fingerprint(slot, value, safe_context)
         session = ConfirmationSession(
             session_id=session_id,
             slot_type=slot,
@@ -324,20 +340,42 @@ class TransactionalConfirmationGate:
             ),
         )
 
-    def record_response(self, session: ConfirmationSession, response: str) -> GateResult:
+    def record_response(self, session: ConfirmationSession, response: str, *, channel: str = "speech") -> GateResult:
         if session.status != GateStatus.CONFIRMATION_REQUIRED:
             return self._invalid_state(session, "SESSION_NOT_AWAITING_CONFIRMATION")
 
         # Exact allowlist only. The raw response is never saved.
         answer = self._normalise_yes_no(response)
         if answer in self.AFFIRMATIVE:
+            if session.slot_type in {SlotType.PAYMENT_AMOUNT, SlotType.REFUND_AMOUNT} and channel not in {"ui", "secure_ui"}:
+                return GateResult(
+                    status=GateStatus.CONFIRMATION_REQUIRED,
+                    prompt="I heard your verbal confirmation. To protect this transaction, please tap Confirm in the app.",
+                    reason_code="PAYMENT_REQUIRES_IN_APP_CONFIRMATION",
+                    session=session,
+                    audit_record=self._audit(
+                        session_id=session.session_id, slot_type=session.slot_type,
+                        status=session.status, attempt=session.attempt,
+                        fingerprint=session.candidate_fingerprint,
+                        reason_code="PAYMENT_REQUIRES_IN_APP_CONFIRMATION",
+                    ),
+                )
+            if channel not in {"speech", "ui", "secure_ui"}:
+                return GateResult(
+                    status=GateStatus.CONFIRMATION_REQUIRED,
+                    prompt="Please confirm using the app's explicit confirmation control.",
+                    reason_code="UNSUPPORTED_CONFIRMATION_CHANNEL",
+                    session=session,
+                )
             session.status = GateStatus.CONFIRMED
             session.reason_code = "USER_EXPLICITLY_CONFIRMED"
+            issued_at = datetime.now(timezone.utc)
             receipt = ConfirmationReceipt(
                 session_id=session.session_id,
                 slot_type=session.slot_type.value,
                 candidate_fingerprint=session.candidate_fingerprint,
-                issued_at_utc=self._utc_now(),
+                issued_at_utc=issued_at.isoformat(),
+                expires_at_utc=(issued_at + timedelta(seconds=self.receipt_ttl_seconds)).isoformat(),
             )
             return GateResult(
                 status=session.status,
@@ -432,7 +470,7 @@ class TransactionalConfirmationGate:
 
         session.attempt += 1
         session.candidate_value = value
-        session.candidate_fingerprint = self._fingerprint(session.slot_type, value)
+        session.candidate_fingerprint = self._fingerprint(session.slot_type, value, session.context)
         if confidence is not None and confidence_is_calibrated:
             if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0 or confidence < self.minimum_calibrated_confidence:
                 session.status = (
@@ -477,6 +515,15 @@ class TransactionalConfirmationGate:
         if receipt.slot_type != session.slot_type.value:
             return False
         if not hmac.compare_digest(receipt.candidate_fingerprint, session.candidate_fingerprint):
+            return False
+        current_fingerprint = self._fingerprint(session.slot_type, session.candidate_value, session.context)
+        if not hmac.compare_digest(current_fingerprint, session.candidate_fingerprint):
+            return False
+        try:
+            expires_at = datetime.fromisoformat(receipt.expires_at_utc)
+        except (TypeError, ValueError):
+            return False
+        if datetime.now(timezone.utc) > expires_at:
             return False
         if receipt.session_id in self._consumed_receipts:
             return False
