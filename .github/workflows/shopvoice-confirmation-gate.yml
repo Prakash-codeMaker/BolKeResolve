@@ -6,8 +6,15 @@ on:
       - shopvoice-commerce-synthetic-20261213
     paths:
       - ".github/workflows/shopvoice-confirmation-gate.yml"
+      - "backend/main.py"
+      - "backend/transactional_confirmation.py"
+      - "backend/voice_case_confirmation.py"
+      - "frontend/app.js"
+      - "frontend/index.html"
+      - "frontend/styles.css"
       - "research/shopvoice-lab/transactional_confirmation.py"
       - "tests/test_shopvoice_transactional_confirmation.py"
+      - "tests/test_voice_case_confirmation.py"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +23,7 @@ permissions:
 jobs:
   test-confirmation-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,5 +31,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run isolated confirmation policy tests
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Check frontend JavaScript syntax
+        run: node --check frontend/app.js
+      - name: Run confirmation policy unit tests
         run: python -m unittest discover -s tests -p "test_shopvoice_transactional_confirmation.py" -v
+      - name: Run voice-to-case end-to-end tests
+        run: python -m unittest discover -s tests -p "test_voice_case_confirmation.py" -v
