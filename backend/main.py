@@ -47,6 +47,7 @@ from backend.extraction import extract_case_facts
 from backend.evidence_review import extract_evidence_text, EvidenceExtractionError
 from backend.commitments import extract_commitment_candidate, evaluate_commitment, source_hash as commitment_source_hash, VERSION as COMMITMENTS_VERSION
 from backend.security import scrub_sensitive_text
+from backend.voice_case_confirmation import voice_case_confirmation_service
 from backend import agent_assist
 from backend.adaptive_workflow import build_adaptive_workflow, extract_workflow_facts
 from backend.reconciliation import parse_reconciliation_csv, MAX_CSV_BYTES
@@ -173,7 +174,7 @@ async def basic_security_headers(request, call_next):
     # Anonymous voice intake can incur paid STT calls, so production must opt in explicitly.
     public_voice_enabled = os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     if public_voice_enabled and os.getenv("GNANI_API_KEY", "").strip():
-        public_api_paths.add("/api/voice/transcribe")
+        public_api_paths.update({"/api/voice/transcribe", "/api/voice/confirmation/prepare", "/api/voice/confirmation/respond"})
     is_private_api = path.startswith("/api/") and path not in public_api_paths
     user_marker = None
     if AUTH_REQUIRED and request.method in {"POST", "PUT", "PATCH", "DELETE"} and path.startswith("/api/") and path not in {"/api/webhooks/whatsapp", "/api/webhooks/twilio/whatsapp", "/api/webhooks/twilio/whatsapp/status", "/api/webhooks/inbound-email", "/api/shared-intake/preview", "/api/shared-intake/discard"}:
@@ -771,6 +772,8 @@ class CaseCreate(BaseModel):
     payment_status: Literal["unknown", "failed", "pending", "successful", "refund_pending", "unauthorized"] = "unknown"
     contacted_support: Optional[bool] = None
     description: str = Field(min_length=8, max_length=5000)
+    voice_input: bool = False
+    voice_confirmation_token: str = Field(default="", max_length=200)
 
 
 
@@ -790,6 +793,15 @@ class ResolutionPreviewRequest(BaseModel):
 
 class ExtractPreviewRequest(BaseModel):
     description: str = Field(min_length=3, max_length=5000)
+
+class VoiceConfirmationPrepareRequest(BaseModel):
+    transcript: str = Field(min_length=8, max_length=5000)
+
+
+class VoiceConfirmationRespondRequest(BaseModel):
+    flow_id: str = Field(min_length=16, max_length=100)
+    session_id: str = Field(min_length=16, max_length=100)
+    confirmed: bool
 
 
 class SharedIntakeAttachRequest(BaseModel):
@@ -3817,6 +3829,47 @@ def preview_extraction(request: ExtractPreviewRequest, http_request: Request):
     }
 
 
+def _voice_confirmation_owner(request: Request) -> str:
+    user_id = CURRENT_USER_ID.get()
+    if user_id:
+        return "user:" + str(user_id)
+    session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
+    client_host = request.client.host if request.client else "unknown"
+    user_agent = request.headers.get("user-agent", "")
+    material = session_token or (client_host + "|" + user_agent)
+    return "guest:" + hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+@app.post("/api/voice/confirmation/prepare")
+def prepare_voice_case_confirmation(request: VoiceConfirmationPrepareRequest, http_request: Request):
+    if AUTH_REQUIRED and not CURRENT_USER_ID.get() and os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(status_code=401, detail="Sign in to confirm voice-extracted case details.")
+    if AUTH_REQUIRED and not CURRENT_USER_ID.get():
+        enforce_public_preview_rate_limit(
+            http_request, "voice-confirmation", int(os.getenv("BOLKE_PUBLIC_PREVIEW_LIMIT_PER_MINUTE", "25"))
+        )
+    return voice_case_confirmation_service.prepare(
+        request.transcript,
+        owner_id=_voice_confirmation_owner(http_request),
+    )
+
+
+@app.post("/api/voice/confirmation/respond")
+def respond_to_voice_case_confirmation(request: VoiceConfirmationRespondRequest, http_request: Request):
+    if AUTH_REQUIRED and not CURRENT_USER_ID.get() and os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(status_code=401, detail="Sign in to confirm voice-extracted case details.")
+    if AUTH_REQUIRED and not CURRENT_USER_ID.get():
+        enforce_public_preview_rate_limit(
+            http_request, "voice-confirmation", int(os.getenv("BOLKE_PUBLIC_PREVIEW_LIMIT_PER_MINUTE", "25"))
+        )
+    return voice_case_confirmation_service.respond(
+        request.flow_id,
+        request.session_id,
+        confirmed=request.confirmed,
+        owner_id=_voice_confirmation_owner(http_request),
+    )
+
+
 @app.post("/api/resolution/preview")
 def preview_resolution(request: ResolutionPreviewRequest, http_request: Request):
     """Return a deterministic, cited next-step plan before the user saves a case.
@@ -3882,8 +3935,20 @@ def list_cases():
 
 
 @app.post("/api/cases", status_code=201)
-def create_case(request: CaseCreate):
+def create_case(request: CaseCreate, http_request: Request):
     validate_payment_date(request.payment_date)
+    if request.voice_input and voice_case_confirmation_service.requires_confirmation(request.description):
+        accepted = voice_case_confirmation_service.verify_and_consume(
+            request.voice_confirmation_token,
+            request.description,
+            owner_id=_voice_confirmation_owner(http_request),
+            form_amount=request.amount,
+        )
+        if not accepted:
+            raise HTTPException(
+                status_code=409,
+                detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
+            )
     if request.language_code not in LANGUAGES:
         raise HTTPException(status_code=400, detail="Choose a supported language code.")
     case_id = safe_case_id()
