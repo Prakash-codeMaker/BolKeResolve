@@ -54,6 +54,10 @@ def parse_args():
 def load_examples(split: str, limit: int):
     """Stream FLEURS and decode audio bytes without the optional librosa decoder."""
     stream = load_dataset(DATASET_ID, DATASET_CONFIG, split=split, streaming=True)
+    # Shuffle a bounded streaming buffer so the small experiment is not just
+    # the first contiguous shard of FLEURS. Official splits remain disjoint.
+    split_offset = {"train": 0, "validation": 1, "test": 2}.get(split, 3)
+    stream = stream.shuffle(seed=SEED + split_offset, buffer_size=2048)
     stream = stream.cast_column("audio", Audio(decode=False))
     rows = []
     for item in stream:
@@ -233,8 +237,8 @@ def main():
         per_device_train_batch_size=1,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=2,
-        learning_rate=1e-4,
-        warmup_steps=max(1, min(3, args.max_steps // 5)),
+        learning_rate=5e-5,
+        warmup_steps=max(5, min(10, args.max_steps // 10)),
         max_steps=args.max_steps,
         logging_steps=1,
         save_strategy="no",
