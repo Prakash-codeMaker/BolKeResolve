@@ -189,8 +189,10 @@ def score_model(model, dataset, processor, split_name, output_dir):
 
 def main():
     args = parse_args()
-    if args.max_steps < 1 or min(args.train_limit, args.validation_limit, args.test_limit) < 1:
-        raise SystemExit("All sample limits and max-steps must be positive.")
+    global MAX_NEW_TOKENS
+    if args.max_steps < 1 or min(args.train_limit, args.validation_limit, args.test_limit, args.max_new_tokens) < 1:
+        raise SystemExit("All sample limits, max-steps and max-new-tokens must be positive.")
+    MAX_NEW_TOKENS = args.max_new_tokens
     random.seed(SEED)
     np.random.seed(SEED)
     torch.manual_seed(SEED)
