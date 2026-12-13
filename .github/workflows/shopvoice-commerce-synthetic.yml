@@ -1,0 +1,56 @@
+name: ShopVoice synthetic commerce Hinglish benchmark
+on:
+  push:
+    branches:
+      - shopvoice-commerce-synthetic-20261213
+    paths:
+      - ".github/workflows/shopvoice-commerce-synthetic.yml"
+      - "research/shopvoice-lab/commerce_eval_cases.json"
+      - "research/shopvoice-lab/evaluate_commerce_synthetic.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shopvoice-commerce-synthetic
+  cancel-in-progress: false
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install TTS and ASR dependencies
+        run: |
+          python -m pip install "pocket-tts @ git+https://github.com/kyutai-labs/pocket-tts@0c2db3b" huggingface_hub
+          python -m pip install "transformers==4.49.0" "accelerate==1.4.0" "soundfile==0.13.1" "numpy>=1.24,<2.5" "scipy==1.15.2" "jiwer==3.1.0" "indic-transliteration==2.3.117"
+      - name: Download attributed Hinglish TTS model
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download, HfApi
+          repo = "Indus-Labs/indus-pocket-tts"
+          meta = HfApi().model_info(repo)
+          print("TTS_MODEL_REVISION=" + meta.sha)
+          snapshot_download(repo_id=repo, local_dir="indus-pocket-tts")
+          PY
+      - name: Run synthetic commerce benchmark
+        run: |
+          python research/shopvoice-lab/evaluate_commerce_synthetic.py \
+            --cases research/shopvoice-lab/commerce_eval_cases.json \
+            --output-dir outputs/shopvoice-commerce-synthetic \
+            --snr-db 15 --max-new-tokens 192
+      - name: Upload audio, predictions and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: shopvoice-commerce-synthetic
+          path: outputs/shopvoice-commerce-synthetic/
+          if-no-files-found: error
+          retention-days: 14
