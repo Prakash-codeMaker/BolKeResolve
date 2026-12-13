@@ -53,6 +53,7 @@ def main():
  if len(cases)!=spec["count"] or len(cases)<40:raise RuntimeError("Case manifest mismatch")
  ttsdir=Path(a.tts_dir).resolve()
  if not (ttsdir/"speak.py").exists():raise FileNotFoundError(ttsdir/"speak.py")
+ os.environ["ID_DIGITS"]="hi"  # Fix the spoken identifier format for reproducible scoring.
  sys.path.insert(0,str(ttsdir))
  from speak import load,synthesize
  print("LOAD_TTS",flush=True);tts,voice=load(int8=True)
