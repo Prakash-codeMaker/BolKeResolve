@@ -1,0 +1,28 @@
+name: ShopVoice transactional confirmation gate tests
+
+on:
+  push:
+    branches:
+      - shopvoice-commerce-synthetic-20261213
+    paths:
+      - ".github/workflows/shopvoice-confirmation-gate.yml"
+      - "research/shopvoice-lab/transactional_confirmation.py"
+      - "tests/test_shopvoice_transactional_confirmation.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-confirmation-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated confirmation policy tests
+        run: python -m unittest discover -s tests -p "test_shopvoice_transactional_confirmation.py" -v
