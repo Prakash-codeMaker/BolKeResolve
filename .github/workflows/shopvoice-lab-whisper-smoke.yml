@@ -1,9 +1,9 @@
-name: ShopVoice Lab — Hindi/Hinglish conversational ASR validation
+name: ShopVoice Lab — extended 120-clip Hinglish benchmark
 
 on:
   push:
     branches:
-      - shopvoice-lab-hinglish-compare-20261213
+      - shopvoice-lab-hinglish-120-20261213
     paths:
       - "research/shopvoice-lab/**"
       - ".github/workflows/shopvoice-lab-whisper-smoke.yml"
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   whisper-hindi-smoke:
-    name: Compare Hindi and Hinglish Whisper models on CoSHE
+    name: Extended stratified Hinglish model comparison
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -47,16 +47,16 @@ jobs:
           OMP_NUM_THREADS: "4"
           MKL_NUM_THREADS: "4"
         run: |
-          python research/shopvoice-lab/evaluate_hinglish_models.py \
-            --limit 24 \
+          python research/shopvoice-lab/evaluate_hinglish_extended.py \
+            --limit 120 \
             --max-new-tokens 256 \
             --snr-db 20 \
-            --output-dir outputs/shopvoice-hinglish-compare
+            --output-dir outputs/shopvoice-hinglish-extended-120
       - name: Upload experiment results and adapter weights
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shopvoice-hinglish-compare-${{ github.run_id }}
-          path: outputs/shopvoice-hinglish-compare/
+          name: shopvoice-hinglish-extended-120-${{ github.run_id }}
+          path: outputs/shopvoice-hinglish-extended-120/
           if-no-files-found: warn
           retention-days: 14
