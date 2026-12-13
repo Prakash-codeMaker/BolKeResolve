@@ -114,16 +114,35 @@ class VoiceCaseConfirmationService:
         )
         facts = extract_case_facts(amount_safe_text)
         amount_field = facts.get("fields", {}).get("amount", {})
-        amount = amount_field.get("value") if isinstance(amount_field, dict) else None
+        extracted_amount = amount_field.get("value") if isinstance(amount_field, dict) else None
         conflicts = facts.get("conflicts", [])
-        if amount is not None and not any(item.get("field") == "amount" for item in conflicts):
-            try:
-                canonical_amount = format(Decimal(str(amount)).quantize(Decimal("0.01")), "f")
-            except (InvalidOperation, ValueError):
-                canonical_amount = ""
-            if canonical_amount:
-                candidates.append((SlotType.CASE_AMOUNT, canonical_amount))
-                seen.add((SlotType.CASE_AMOUNT.value, canonical_amount))
+        explicit_amounts: set[Decimal] = set()
+        number_pattern = r"(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?"
+        amount_patterns = (
+            rf"(?:₹|\\bINR\\s*)\\s*({number_pattern})",
+            rf"\\b({number_pattern})\\s*(?:rupees?|rs\\.?|INR|रुपये|रुपए|रुपया|रु\\.?)(?!\\w)",
+        )
+        for pattern in amount_patterns:
+            for match in re.finditer(pattern, amount_safe_text, flags=re.IGNORECASE):
+                try:
+                    explicit_amounts.add(Decimal(match.group(1).replace(",", "")).quantize(Decimal("0.01")))
+                except (InvalidOperation, ValueError):
+                    continue
+
+        canonical_amount = ""
+        if not any(item.get("field") == "amount" for item in conflicts):
+            if len(explicit_amounts) == 1:
+                canonical_amount = format(next(iter(explicit_amounts)), "f")
+            elif not explicit_amounts and extracted_amount is not None:
+                try:
+                    canonical_amount = format(
+                        Decimal(str(extracted_amount)).quantize(Decimal("0.01")), "f"
+                    )
+                except (InvalidOperation, ValueError):
+                    canonical_amount = ""
+        if canonical_amount:
+            candidates.append((SlotType.CASE_AMOUNT, canonical_amount))
+            seen.add((SlotType.CASE_AMOUNT.value, canonical_amount))
 
         # Read back only expressly labelled order/transaction identifiers.
         # OTPs, UPI PINs, passwords, phone numbers, account numbers and generic
