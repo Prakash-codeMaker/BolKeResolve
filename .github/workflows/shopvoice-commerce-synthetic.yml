@@ -51,10 +51,7 @@ jobs:
             --snr-db 15 --max-new-tokens 192
       - name: Score numeric commerce slots
         run: |
-          python research/shopvoice-lab/score_commerce_slots.py \\
-            --predictions outputs/shopvoice-commerce-synthetic/all_predictions.csv \\
-            --slots research/shopvoice-lab/commerce_numeric_slots.json \\
-            --output-dir outputs/shopvoice-commerce-synthetic/numeric_slots
+          python research/shopvoice-lab/score_commerce_slots.py --predictions outputs/shopvoice-commerce-synthetic/all_predictions.csv --slots research/shopvoice-lab/commerce_numeric_slots.json --output-dir outputs/shopvoice-commerce-synthetic/numeric_slots
       - name: Upload audio, predictions and report
         uses: actions/upload-artifact@v4
         with:
