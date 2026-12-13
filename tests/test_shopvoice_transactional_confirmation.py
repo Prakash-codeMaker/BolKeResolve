@@ -104,12 +104,12 @@ class TransactionalConfirmationGateTests(unittest.TestCase):
 
     def test_payment_receipt_cannot_be_used_for_another_session(self):
         first = self.gate.prepare(
-            SlotType.PAYMENT_AMOUNT, "1499", context={"payee": "Store A"}
+            SlotType.PAYMENT_AMOUNT, "1499", context={"payee": "Store A", "currency": "INR"}
         )
         second = self.gate.prepare(
-            SlotType.PAYMENT_AMOUNT, "1499", context={"payee": "Store B"}
+            SlotType.PAYMENT_AMOUNT, "1499", context={"payee": "Store B", "currency": "INR"}
         )
-        confirmed = self.gate.record_response(first.session, "yes")
+        confirmed = self.gate.record_response(first.session, "yes", channel="ui")
         self.assertFalse(self.gate.consume_for_action(second.session, confirmed.receipt))
 
     def test_handoff_after_maximum_repeated_rejections(self):
