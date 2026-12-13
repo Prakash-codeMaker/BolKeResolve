@@ -59,17 +59,17 @@ class VoiceCaseConfirmationService:
         (
             SlotType.ORDER_ID,
             re.compile(
-                r"\\border\\s*(?:id|number|no\\.?|#)\\s*(?:is|:|#)?\\s*"
-                r"([0-9](?:[\\s-]?[0-9]){3,31})\\b",
+                r"\border\s*(?:id|number|no\.?|#)\s*(?:is|:|#)?\s*"
+                r"([0-9](?:[\s-]?[0-9]){3,31})\b",
                 re.IGNORECASE,
             ),
         ),
         (
             SlotType.TRANSACTION_ID,
             re.compile(
-                r"\\b(?:transaction\\s*(?:id|number|no\\.?|#)|utr(?:\\s*(?:id|number|no\\.?|#))?|"
-                r"upi\\s*(?:reference|ref)\\s*(?:id|number|no\\.?|#)?)\\s*(?:is|:|#)?\\s*"
-                r"([0-9](?:[\\s-]?[0-9]){3,39})\\b",
+                r"\b(?:transaction\s*(?:id|number|no\.?|#)|utr(?:\s*(?:id|number|no\.?|#))?|"
+                r"upi\s*(?:reference|ref)\s*(?:id|number|no\.?|#)?)\s*(?:is|:|#)?\s*"
+                r"([0-9](?:[\s-]?[0-9]){3,39})\b",
                 re.IGNORECASE,
             ),
         ),
@@ -369,10 +369,10 @@ class VoiceCaseConfirmationService:
         candidates: list[tuple[SlotType, str]] = []
         seen: set[tuple[str, str]] = set()
         amount_safe_text = re.sub(
-            r"(?i)\\b(otp|one[- ]time password|upi[ -]?pin|payment pin|pin|cvv|cvc|"
-            r"security code|password|phone number|mobile number|account number)\\b"
+            r"(?i)\b(otp|one[- ]time password|upi[ -]?pin|payment pin|pin|cvv|cvc|"
+            r"security code|password|phone number|mobile number|account number)\b"
             r"[^0-9]{0,16}[0-9][0-9 -]{2,30}[0-9]",
-            r"\\1 [REDACTED]",
+            r"\1 [REDACTED]",
             text,
         )
         facts = extract_case_facts(amount_safe_text)
@@ -380,10 +380,10 @@ class VoiceCaseConfirmationService:
         extracted_amount = amount_field.get("value") if isinstance(amount_field, dict) else None
         conflicts = facts.get("conflicts", [])
         explicit_amounts: set[Decimal] = set()
-        number_pattern = r"(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?"
+        number_pattern = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
         amount_patterns = (
-            rf"(?:₹|\\bINR\\s*)\\s*({number_pattern})",
-            rf"\\b({number_pattern})\\s*(?:rupees?|rs\\.?|INR|रुपये|रुपए|रुपया|रु\\.?)(?!\\w)",
+            rf"(?:₹|\bINR\s*)\s*({number_pattern})",
+            rf"\b({number_pattern})\s*(?:rupees?|rs\.?|INR|रुपये|रुपए|रुपया|रु\.?)(?!\w)",
         )
         for pattern in amount_patterns:
             for match in re.finditer(pattern, amount_safe_text, flags=re.IGNORECASE):
@@ -404,7 +404,7 @@ class VoiceCaseConfirmationService:
             seen.add((SlotType.CASE_AMOUNT.value, canonical_amount))
         for slot_type, pattern in self._ID_PATTERNS:
             for match in pattern.finditer(text):
-                value = re.sub(r"\\D", "", match.group(1))
+                value = re.sub(r"\D", "", match.group(1))
                 if not value:
                     continue
                 key = (slot_type.value, value)
