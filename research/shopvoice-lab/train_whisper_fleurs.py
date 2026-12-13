@@ -45,8 +45,9 @@ def parse_args():
     p.add_argument("--train-limit", type=int, default=48)
     p.add_argument("--validation-limit", type=int, default=12)
     p.add_argument("--test-limit", type=int, default=12)
-    p.add_argument("--max-steps", type=int, default=20)
-    p.add_argument("--output-dir", default="outputs/shopvoice-whisper-smoke")
+    p.add_argument("--max-steps", type=int, default=600)
+    p.add_argument("--max-new-tokens", type=int, default=256)
+    p.add_argument("--output-dir", default="outputs/shopvoice-whisper-hindi-expanded")
     p.add_argument("--model", default=MODEL_ID)
     return p.parse_args()
 
@@ -131,9 +132,21 @@ class SpeechCollator:
         return x
 
 
+MAX_NEW_TOKENS = 256
+
+
+def devanagari_ratio(text: str) -> float:
+    """Share of alphabetic output characters written in Devanagari."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return 0.0
+    devanagari = [ch for ch in letters if "\u0900" <= ch <= "\u097F"]
+    return len(devanagari) / len(letters)
+
+
 def score_model(model, dataset, processor, split_name, output_dir):
     model.eval()
-    refs, hyps = [], []
+    refs, hyps, script_ratios = [], [], []
     for i, sample in enumerate(dataset):
         input_features = torch.tensor(
             sample["input_features"], dtype=torch.float32
@@ -141,12 +154,15 @@ def score_model(model, dataset, processor, split_name, output_dir):
         with torch.inference_mode():
             pred_ids = model.generate(
                 input_features,
-                max_new_tokens=96,
+                max_new_tokens=MAX_NEW_TOKENS,
                 num_beams=1,
+                language=LANGUAGE,
+                task="transcribe",
             )
         hyp = processor.tokenizer.batch_decode(pred_ids, skip_special_tokens=True)[0]
         refs.append(sample["reference_text"])
         hyps.append(hyp)
+        script_ratios.append(devanagari_ratio(hyp))
         print(f"{split_name}: decoded {i + 1}/{len(dataset)}", flush=True)
 
     metrics = {
@@ -154,16 +170,18 @@ def score_model(model, dataset, processor, split_name, output_dir):
         "n": len(refs),
         "wer": float(wer(refs, hyps)),
         "cer": float(cer(refs, hyps)),
+        "devanagari_character_ratio": float(np.mean(script_ratios)),
     }
     out = Path(output_dir)
     (out / f"{split_name}_metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     with (out / f"{split_name}_predictions.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["reference", "prediction"])
+        writer = csv.DictWriter(f, fieldnames=["reference", "prediction", "devanagari_character_ratio"])
         writer.writeheader()
         writer.writerows(
-            {"reference": r, "prediction": h} for r, h in zip(refs, hyps)
+            {"reference": r, "prediction": h, "devanagari_character_ratio": ratio}
+            for r, h, ratio in zip(refs, hyps, script_ratios)
         )
     print("METRICS", json.dumps(metrics, ensure_ascii=False), flush=True)
     return metrics
@@ -209,7 +227,9 @@ def main():
     )
     model.generation_config.language = LANGUAGE
     model.generation_config.task = "transcribe"
-    model.generation_config.forced_decoder_ids = decoder_prompt
+    # Current Transformers Whisper generation uses language/task directly;
+    # forced_decoder_ids is the deprecated legacy mechanism.
+    model.generation_config.forced_decoder_ids = None
     model.config.use_cache = True
 
     print("FEATURE_EXTRACTION", flush=True)
@@ -237,8 +257,8 @@ def main():
         per_device_train_batch_size=1,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=2,
-        learning_rate=5e-5,
-        warmup_steps=max(5, min(10, args.max_steps // 10)),
+        learning_rate=2e-5,
+        warmup_steps=max(10, min(50, args.max_steps // 10)),
         max_steps=args.max_steps,
         logging_steps=1,
         save_strategy="no",
@@ -293,6 +313,9 @@ def main():
         "adapted_validation": adapted_valid,
         "baseline_test": baseline_test,
         "adapted_test": adapted_test,
+        "test_devanagari_ratio_delta_adapted_minus_baseline": round(
+            adapted_test["devanagari_character_ratio"] - baseline_test["devanagari_character_ratio"], 6
+        ),
         "test_wer_delta_adapted_minus_baseline": round(
             adapted_test["wer"] - baseline_test["wer"], 6
         ),
@@ -300,8 +323,8 @@ def main():
             adapted_test["cer"] - baseline_test["cer"], 6
         ),
         "limitations": [
-            "Small FLEURS Hindi read-speech sample; not a commerce-domain benchmark.",
-            "CPU smoke run with a small number of optimizer steps.",
+            "FLEURS Hindi read-speech is not a commerce-domain benchmark.",
+            "CPU-only experiment; no GPU was used.",
             "No real-world Hinglish, product-entity or noisy-field performance is claimed.",
             "A positive error delta means fine-tuning worsened the metric.",
         ],
