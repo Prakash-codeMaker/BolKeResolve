@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import io
+import math
 import os
 import platform
 import random
@@ -17,6 +19,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
+from scipy.signal import resample_poly
 import torch
 from datasets import Audio, Dataset, load_dataset
 from jiwer import cer, wer
@@ -48,21 +52,35 @@ def parse_args():
 
 
 def load_examples(split: str, limit: int):
-    """Stream just the needed rows instead of downloading the complete split."""
+    """Stream FLEURS and decode audio bytes without the optional librosa decoder."""
     stream = load_dataset(DATASET_ID, DATASET_CONFIG, split=split, streaming=True)
-    stream = stream.cast_column("audio", Audio(sampling_rate=SAMPLE_RATE))
+    stream = stream.cast_column("audio", Audio(decode=False))
     rows = []
     for item in stream:
         audio = item["audio"]
         text = (item.get("transcription") or "").strip()
         if not text or audio is None:
             continue
-        arr = np.asarray(audio["array"], dtype=np.float32)
+        payload = audio.get("bytes")
+        source_path = audio.get("path")
+        if payload is not None:
+            arr, source_rate = sf.read(io.BytesIO(payload), dtype="float32")
+        elif source_path:
+            arr, source_rate = sf.read(source_path, dtype="float32")
+        else:
+            continue
         if arr.ndim == 2:
-            arr = arr.mean(axis=0 if arr.shape[0] <= 2 else 1)
+            arr = arr.mean(axis=1)
+        if source_rate != SAMPLE_RATE:
+            factor = math.gcd(int(source_rate), SAMPLE_RATE)
+            arr = resample_poly(
+                arr, SAMPLE_RATE // factor, int(source_rate) // factor
+            ).astype(np.float32)
         if arr.ndim != 1 or len(arr) < SAMPLE_RATE // 2:
             continue
-        rows.append({"audio": arr, "text": text, "sampling_rate": SAMPLE_RATE})
+        rows.append({"audio": np.asarray(arr, dtype=np.float32), "text": text, "sampling_rate": SAMPLE_RATE})
+        if len(rows) % 8 == 0:
+            print(f"Loaded {len(rows)}/{limit} clips from {split}", flush=True)
         if len(rows) >= limit:
             break
     if len(rows) < limit:
