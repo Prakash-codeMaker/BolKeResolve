@@ -94,6 +94,8 @@ class VoiceIntakeBrowserTests(unittest.TestCase):
         page.set_default_timeout(18000)
         try:
             page.goto(self.base_url, wait_until="domcontentloaded")
+            # Start from the public home page through its real issue-selection control.
+            page.locator('[data-start-issue="Refund not received"]').first.click()
             page.locator("#recordButton").wait_for(state="visible")
 
             # Use an actual browser MediaStream from Chromium's fake audio device.
