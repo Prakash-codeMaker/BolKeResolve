@@ -25,3 +25,17 @@ https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/49115331305
 
 ## Source
 https://github.com/Prakash-codeMaker/BolKeResolve/tree/shopvoice-lab-hindi-v2-20261213
+
+
+## Conversational Hinglish evaluation
+The v2 run also evaluates a 48-clip shuffled subset from `Trelis/CoSHE-500`'s `eval` split. It scores:
+- Baseline checkpoint on clean conversational Hinglish audio
+- Baseline checkpoint on a deterministic noise/channel-augmented copy
+- Adapted checkpoint on clean conversational Hinglish audio
+- Adapted checkpoint on the same augmented copy
+
+CoSHE-500 is redistributed under CC-BY-NC-4.0 and is used here only as a non-commercial evaluation benchmark. It is never included in the training set. The full benchmark has 500 clips; this CPU run evaluates 48, so results are a smoke-test sample rather than a full benchmark score.
+
+Dataset: https://huggingface.co/datasets/Trelis/CoSHE-500
+Original dataset: https://huggingface.co/datasets/soketlabs/CoSHE-Eval
+License and attribution must be respected; do not use these evaluation results or the dataset to imply commercial-use rights.
