@@ -1,0 +1,194 @@
+[
+  {
+    "case_id": "TRK01",
+    "slot": "order_id",
+    "value": "482719",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "TRK02",
+    "slot": "order_id",
+    "value": "739105",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "TRK03",
+    "slot": "delivery_date_day",
+    "value": "12",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "TRK04",
+    "slot": "flat_number",
+    "value": "804",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "TRK05",
+    "slot": "delivery_time_hour",
+    "value": "6",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "TRK06",
+    "slot": "pin_code",
+    "value": "411014",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "TRK07",
+    "slot": "order_id",
+    "value": "615284",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "RET01",
+    "slot": "order_id",
+    "value": "846291",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "RET03",
+    "slot": "refund_amount_inr",
+    "value": "2499",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "RET07",
+    "slot": "debit_amount_inr",
+    "value": "799",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "RET08",
+    "slot": "pickup_time_hour",
+    "value": "2",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD01",
+    "slot": "product_model_suffix",
+    "value": "55",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD01",
+    "slot": "network_generation",
+    "value": "5",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD01",
+    "slot": "storage_gb",
+    "value": "256",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD04",
+    "slot": "shoe_size",
+    "value": "9",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD05",
+    "slot": "ram_gb",
+    "value": "16",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD05",
+    "slot": "ssd_tb",
+    "value": "1",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD07",
+    "slot": "clothing_size",
+    "value": "42",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PRD08",
+    "slot": "model_code_numeric_part",
+    "value": "204",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PAY01",
+    "slot": "transaction_id",
+    "value": "928374651020",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "PAY03",
+    "slot": "charge_amount_inr",
+    "value": "3499",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PAY05",
+    "slot": "emi_months",
+    "value": "3",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PAY06",
+    "slot": "order_total_inr",
+    "value": "5999",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PAY06",
+    "slot": "invoice_total_inr",
+    "value": "6499",
+    "kind": "cardinal"
+  },
+  {
+    "case_id": "PAY07",
+    "slot": "promo_code_numeric_part",
+    "value": "150",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "ACC01",
+    "slot": "otp",
+    "value": "472916",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "ACC02",
+    "slot": "phone_number",
+    "value": "9876543210",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "ACC03",
+    "slot": "ticket_id",
+    "value": "563821",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "ACC05",
+    "slot": "serial_number_first_numeric_part",
+    "value": "48",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "ACC05",
+    "slot": "serial_number_second_numeric_part",
+    "value": "920",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "ACC08",
+    "slot": "order_id",
+    "value": "882640",
+    "kind": "digit_sequence"
+  },
+  {
+    "case_id": "CON06",
+    "slot": "wallet_balance_inr",
+    "value": "1250",
+    "kind": "cardinal"
+  }
+]
