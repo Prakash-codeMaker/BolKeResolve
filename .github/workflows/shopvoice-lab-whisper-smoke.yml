@@ -48,10 +48,11 @@ jobs:
           MKL_NUM_THREADS: "4"
         run: |
           python research/shopvoice-lab/train_whisper_fleurs.py \
-            --train-limit 256 \
-            --validation-limit 24 \
-            --test-limit 24 \
-            --max-steps 100 \
+            --train-limit 768 \
+            --validation-limit 64 \
+            --test-limit 64 \
+            --max-steps 600 \
+            --max-new-tokens 256 \
             --output-dir outputs/shopvoice-whisper-smoke
 
       - name: Upload experiment results and adapter weights
