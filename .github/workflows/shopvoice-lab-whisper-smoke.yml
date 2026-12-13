@@ -3,7 +3,7 @@ name: ShopVoice Lab — Hindi/Hinglish conversational ASR validation
 on:
   push:
     branches:
-      - shopvoice-lab-hindi-v2-20261213
+      - shopvoice-lab-hinglish-compare-20261213
     paths:
       - "research/shopvoice-lab/**"
       - ".github/workflows/shopvoice-lab-whisper-smoke.yml"
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   whisper-hindi-smoke:
-    name: Adapt Hindi Whisper-small checkpoint on FLEURS
+    name: Compare Hindi and Hinglish Whisper models on CoSHE
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -47,23 +47,16 @@ jobs:
           OMP_NUM_THREADS: "4"
           MKL_NUM_THREADS: "4"
         run: |
-          python research/shopvoice-lab/train_whisper_fleurs.py \
-            --model zindagi-technologies/whisper-small-hindi \
-            --train-limit 768 \
-            --validation-limit 64 \
-            --test-limit 64 \
-            --coshe-limit 48 \
-            --max-steps 100 \
-            --max-new-tokens 128 \
-            --no-repeat-ngram-size 3 \
-            --repetition-penalty 1.08 \
-            --learning-rate 5e-6 \
-            --output-dir outputs/shopvoice-whisper-hindi-v2
+          python research/shopvoice-lab/evaluate_hinglish_models.py \
+            --limit 24 \
+            --max-new-tokens 256 \
+            --snr-db 20 \
+            --output-dir outputs/shopvoice-hinglish-compare
       - name: Upload experiment results and adapter weights
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shopvoice-whisper-hindi-v2-${{ github.run_id }}
-          path: outputs/shopvoice-whisper-hindi-v2/
+          name: shopvoice-hinglish-compare-${{ github.run_id }}
+          path: outputs/shopvoice-hinglish-compare/
           if-no-files-found: warn
           retention-days: 14
