@@ -504,14 +504,14 @@ function renderVoiceConfirmationPanel({message='',slots=[],ready=false,manual=fa
   const panel=$('#voiceConfirmationPanel');if(!panel)return;
   panel.hidden=false;
   if(ready){
-    panel.innerHTML=\`<div class="voice-confirmation-heading"><span class="section-kicker">VOICE DETAILS CHECKED</span><h3>These details are confirmed.</h3><p>\${escapeHtml(message||'You confirmed each numeric detail read back from your recording. You can continue to review and save your case.')}</p><span class="voice-confirmation-ready">✓ Confirmation complete</span></div>\`;
+    panel.innerHTML=`<div class="voice-confirmation-heading"><span class="section-kicker">VOICE DETAILS CHECKED</span><h3>These details are confirmed.</h3><p>${escapeHtml(message||'You confirmed each numeric detail read back from your recording. You can continue to review and save your case.')}</p><span class="voice-confirmation-ready">✓ Confirmation complete</span></div>`;
     return;
   }
-  const slotMarkup=slots.map(slot=>\`<article class="voice-confirmation-item"><p>\${escapeHtml(slot.prompt)}</p><button type="button" class="button button-outline voice-confirm-slot" data-confirm-voice-slot="\${escapeHtml(slot.session_id)}">Yes, this is correct</button></article>\`).join('');
+  const slotMarkup=slots.map(slot=>`<article class="voice-confirmation-item"><p>${escapeHtml(slot.prompt)}</p><button type="button" class="button button-outline voice-confirm-slot" data-confirm-voice-slot="${escapeHtml(slot.session_id)}">Yes, this is correct</button></article>`).join('');
   const footer=manual
     ?'<p class="voice-confirmation-caution">Please shorten or split the story, or correct the transcript manually. The case cannot be saved from this voice transcript until the details can be checked.</p>'
-    :\`<p class="voice-confirmation-progress">\${confirmedCount?\`\${confirmedCount} detail\${confirmedCount===1?'':'s'} confirmed. \`:''}Confirm each detail before saving. A rejected or unclear value will not be used.</p>\`;
-  panel.innerHTML=\`<div class="voice-confirmation-heading"><span class="section-kicker">CHECK BEFORE SAVING</span><h3>Let’s verify the numbers we heard.</h3><p>\${escapeHtml(message||'We detected an amount or reference number in your recording. Please check each read-back carefully.')}</p></div>\${slotMarkup?\`<div class="voice-confirmation-items">\${slotMarkup}</div>\`:''}\${footer}<div class="voice-confirmation-actions"><button type="button" class="button button-quiet" data-reject-voice-confirmation>Not correct — edit the story</button></div>\`;
+    :`<p class="voice-confirmation-progress">${confirmedCount?`${confirmedCount} detail${confirmedCount===1?'':'s'} confirmed. `:''}Confirm each detail before saving. A rejected or unclear value will not be used.</p>`;
+  panel.innerHTML=`<div class="voice-confirmation-heading"><span class="section-kicker">CHECK BEFORE SAVING</span><h3>Let’s verify the numbers we heard.</h3><p>${escapeHtml(message||'We detected an amount or reference number in your recording. Please check each read-back carefully.')}</p></div>${slotMarkup?`<div class="voice-confirmation-items">${slotMarkup}</div>`:''}${footer}<div class="voice-confirmation-actions"><button type="button" class="button button-quiet" data-reject-voice-confirmation>Not correct — edit the story</button></div>`;
 }
 async function ensureVoiceConfirmation(transcript){
   if(!voiceInputActive)return true;
