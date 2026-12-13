@@ -7,13 +7,14 @@ The voice confirmation gate is connected to the existing BolKeResolve intake flo
 ## End-to-end flow
 
 1. The browser records speech and calls the existing `/api/voice/transcribe` endpoint.
-2. The transcript is shown for review and the existing rule-based extraction fills candidate case fields.
-3. For an unambiguous rupee amount, an explicitly labelled order ID, or an explicitly labelled transaction / UTR / UPI reference, the browser calls `POST /api/voice/confirmation/prepare`.
-4. The backend creates short-lived confirmation sessions (120 seconds) bound to the signed-in account or guest session and the exact transcript.
+2. After successful speech-to-text, the server issues a random, one-time transcription attestation bound to the exact scrubbed transcript and the signed-in account or guest session. The browser receives the opaque token; the raw token is never stored.
+3. The transcript is shown for review and the existing rule-based extraction fills candidate case fields.
+4. For an unambiguous rupee amount, an explicitly labelled order ID, or an explicitly labelled transaction / UTR / UPI reference, the browser calls `POST /api/voice/confirmation/prepare` and supplies that attestation.
+5. The backend validates the unconsumed attestation and creates short-lived confirmation sessions (120 seconds) bound to the owner and exact transcript.
 5. Each candidate is read back. The user must tap **Yes, this is correct** for every candidate. A rejection cancels the flow; an edited transcript starts a fresh flow.
-6. After all fields are confirmed, the server issues a one-time token.
-7. The browser submits the case through the existing `POST /api/cases` route with `voice_input=true` and the token. The route verifies ownership, exact transcript, amount consistency, expiry, every receipt and single use before saving.
-8. A changed transcript, changed amount, missing/expired token, rejected slot or replayed token is rejected with HTTP 409.
+7. After all fields are confirmed, the server issues a one-time read-back token.
+8. The browser submits the case through the existing `POST /api/cases` route with `voice_input=true`, the transcription attestation, and (when numeric read-back is required) the read-back token. The route verifies ownership, exact transcript, amount consistency, expiry, every receipt and single use before inserting the case.
+9. A changed transcript, changed amount, missing/expired/reused token, rejected slot or replayed token is rejected with HTTP 409. Editing the transcript in the UI changes the source to typed input and clears the audio proof.
 
 ## Example simulated interaction
 
@@ -44,17 +45,19 @@ The automated end-to-end test exercises this same service/API flow using a suppl
 
 ## Deployment caveats
 
-- Confirmation flow state is currently held in process memory for at most 120 seconds. Missing state fails closed. This prototype therefore requires a single process and is not yet suitable for multi-worker, serverless or horizontally scaled production deployment.
-- Before production, move flow/session state to a shared encrypted TTL store, with atomic token consumption and account/session binding across workers.
-- The UI's `voice_input` marker is client-supplied. A production-grade provenance boundary should bind a server-issued transcription attestation to the case save request so clients cannot deliberately mislabel a voice transcript as typed input.
-- The explicit yes buttons are real browser interaction, but no deployed UI test has been run against the production domain.
+- Flow, receipt and attestation state is stored as authenticated Fernet ciphertext in a short-lived SQLite database under `BOLKE_DATA_DIR`. Expired rows are purged during use. The database stores token hashes, owner hashes and ciphertext—not raw transcript text, candidate values, owner IDs or bearer tokens.
+- SQLite transactions use `BEGIN IMMEDIATE` for atomic confirmation and attestation consumption. This supports multiple app workers sharing the same persistent local volume on one host. SQLite is not a distributed database: multi-host, serverless or network-filesystem deployment still requires a shared transactional store such as PostgreSQL or Redis with atomic consume semantics.
+- Local development can create a private stable key file named `.voice-confirmation.key` in `BOLKE_DATA_DIR`. Production must provide the same stable Fernet key to every worker through `BOLKE_VOICE_CONFIRMATION_ENCRYPTION_KEY`; do not rotate or lose it while unexpired state exists.
+- The server now issues a one-time transcription attestation only after receiving and successfully transcribing uploaded audio. `POST /api/voice/confirmation/prepare` and `POST /api/cases` validate the proof against the exact transcript and the same owner. The client-side `voice_input` flag by itself is not sufficient.
+- If the user edits the transcript in the browser, the UI switches the case to typed input and clears its attestation; the server does not treat the modified text as the provider transcript.
+- The explicit yes buttons are real browser interaction. A Chromium test uses a fake microphone and a test-only STT adapter enabled only when `BOLKE_ENV=test`; no real audio or paid provider is involved in CI. This is not a deployed production-domain test.
 - The ASR transcript and extracted fields remain suggestions; users must review them.
 
 ## Tests
 
 The dedicated confirmation workflow runs:
-- 14 policy tests for read-back, OTP handling, payment UI approval, retries, audit redaction and one-time receipts.
-- 7 end-to-end tests for case save, transcript tampering, rejected confirmation, OTP exclusion, typed intake and frontend wiring.
-- `node --check frontend/app.js`.
-
-Additional extraction and resolution regression tests are included in the workflow.
+- Policy tests for read-back, OTP handling, payment UI approval, retries, audit redaction and one-time receipts.
+- API tests for case save, transcript tampering, rejected confirmation, OTP exclusion, typed intake, missing/expired/replayed provenance and frontend wiring.
+- Persistence/concurrency tests that complete a read-back from a second service instance and race one-time attestation consumption.
+- A real Chromium browser test using a fake microphone, the test-only STT adapter, read-back button clicks and the case-save UI.
+- `node --check frontend/app.js`, plus extraction and resolution API regression tests.
