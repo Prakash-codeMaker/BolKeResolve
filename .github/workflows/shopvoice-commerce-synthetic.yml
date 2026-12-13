@@ -7,6 +7,8 @@ on:
       - ".github/workflows/shopvoice-commerce-synthetic.yml"
       - "research/shopvoice-lab/commerce_eval_cases.json"
       - "research/shopvoice-lab/evaluate_commerce_synthetic.py"
+      - "research/shopvoice-lab/commerce_numeric_slots.json"
+      - "research/shopvoice-lab/score_commerce_slots.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +49,12 @@ jobs:
             --cases research/shopvoice-lab/commerce_eval_cases.json \
             --output-dir outputs/shopvoice-commerce-synthetic \
             --snr-db 15 --max-new-tokens 192
+      - name: Score numeric commerce slots
+        run: |
+          python research/shopvoice-lab/score_commerce_slots.py \\
+            --predictions outputs/shopvoice-commerce-synthetic/all_predictions.csv \\
+            --slots research/shopvoice-lab/commerce_numeric_slots.json \\
+            --output-dir outputs/shopvoice-commerce-synthetic/numeric_slots
       - name: Upload audio, predictions and report
         uses: actions/upload-artifact@v4
         with:
