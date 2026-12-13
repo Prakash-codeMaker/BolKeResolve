@@ -24,7 +24,9 @@ It is intentionally not wired to the production BolKeResolve backend or a paymen
 - Call prepare() after the speech pipeline has produced a candidate field.
 - If it returns RECAPTURE_REQUIRED, re-record the relevant field.
 - If it returns CONFIRMATION_REQUIRED, present the returned read-back prompt and pass the user's response to record_response().
-- Only after CONFIRMED, call consume_for_action(session, receipt) immediately before the caller's own action. It returns true once; a receipt cannot be replayed or transferred to a different session.
+- For order IDs and other non-payment fields, an explicit spoken yes/no may complete the read-back.
+- For payment/refund amounts, a spoken yes only records verbal acknowledgement; call record_response(session, 'yes', channel='ui') only from the app's explicit confirmation control.
+- Only after CONFIRMED, call consume_for_action(session, receipt) immediately before the caller's own action. It returns true once; the receipt expires after 120 seconds and is bound to the exact candidate and context.
 - SECURE_ENTRY_REQUIRED must route the user to a secure OTP entry field and must not be handled as an ordinary speech slot.
 - HANDOFF_REQUIRED must stop automation and route to a human.
 
@@ -46,7 +48,9 @@ A dedicated GitHub Actions workflow runs these tests on this research branch.
         context={"currency": "INR", "payee": "ACME Stores"},
     )
     # Show pending.prompt to the user; do not call a payment API yet.
-    confirmed = gate.record_response(pending.session, "yes")
+    # Speech alone is not sufficient for payment authorization.
+    heard_yes = gate.record_response(pending.session, "yes")
+    confirmed = gate.record_response(pending.session, "yes", channel="ui")
     if confirmed.status == GateStatus.CONFIRMED:
         if gate.consume_for_action(pending.session, confirmed.receipt):
             # Only now may the app invoke its own separately validated action.
@@ -56,6 +60,7 @@ A dedicated GitHub Actions workflow runs these tests on this research branch.
 
 - This is a policy gate, not a calibrated ASR confidence model. The current Whisper inference path does not provide a confidence signal that should be trusted as a probability.
 - The affirmative/negative response parser uses a small exact phrase allowlist. Production should use explicit UI controls or a validated confirmation classifier; open-ended language must not be interpreted as consent.
+- The UI confirmation control must be a real, authenticated user interaction in the product. This research module does not implement or render that control.
 - This prototype keeps session candidates in process memory until the session is cleared. Production should use short-lived encrypted state, strict access controls and deletion on completion or timeout.
 - HMAC fingerprints are for privacy-preserving correlation within one process; they are not an audit database or proof of user identity.
 - Confirmation only guards the field it receives. Real payment authorization must separately verify amount, currency, recipient, account state, idempotency and payment-provider result.
