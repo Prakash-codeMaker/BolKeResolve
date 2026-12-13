@@ -111,10 +111,13 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
 
     def test_rejecting_a_readback_does_not_issue_a_token(self):
-        prepared = self.client.post(
+        proof = self._attestation()
+        prepared_response = self.client.post(
             "/api/voice/confirmation/prepare",
-            json={"transcript": TRANSCRIPT},
-        ).json()
+            json={"transcript": TRANSCRIPT, "transcription_attestation": proof},
+        )
+        self.assertEqual(prepared_response.status_code, 200, prepared_response.text)
+        prepared = prepared_response.json()
         slot = prepared["slots"][0]
         rejected = self.client.post(
             "/api/voice/confirmation/respond",
@@ -130,9 +133,10 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
 
     def test_otp_is_not_read_back_or_included_as_a_confirmation_slot(self):
         transcript = "My OTP is 472916. My order number is 482719."
+        proof = self._attestation(transcript)
         prepared = self.client.post(
             "/api/voice/confirmation/prepare",
-            json={"transcript": transcript},
+            json={"transcript": transcript, "transcription_attestation": proof},
         )
         self.assertEqual(prepared.status_code, 200, prepared.text)
         data = prepared.json()
