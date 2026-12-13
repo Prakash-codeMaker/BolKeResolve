@@ -46,6 +46,7 @@ def parse_args():
     p.add_argument("--train-limit", type=int, default=48)
     p.add_argument("--validation-limit", type=int, default=12)
     p.add_argument("--test-limit", type=int, default=12)
+    p.add_argument("--coshe-limit", type=int, default=48)
     p.add_argument("--max-steps", type=int, default=600)
     p.add_argument("--max-new-tokens", type=int, default=128)
     p.add_argument("--no-repeat-ngram-size", type=int, default=3)
@@ -96,6 +97,47 @@ def load_examples(split: str, limit: int):
         print(f"WARNING: split={split} yielded {len(rows)} of {limit} requested examples", flush=True)
     if not rows:
         raise RuntimeError(f"No usable examples were loaded from FLEURS split {split}")
+    return rows
+
+
+def load_coshe_examples(limit: int):
+    """Load held-out conversational Hinglish clips (evaluation-only dataset)."""
+    stream = load_dataset("Trelis/CoSHE-500", split="eval", streaming=True)
+    stream = stream.shuffle(seed=SEED + 25, buffer_size=500)
+    stream = stream.cast_column("audio", Audio(decode=False))
+    rows = []
+    for item in stream:
+        audio = item.get("audio")
+        text = (item.get("transcription") or item.get("text") or "").strip()
+        if not text or not audio:
+            continue
+        payload = audio.get("bytes")
+        source_path = audio.get("path")
+        if payload is not None:
+            arr, source_rate = sf.read(io.BytesIO(payload), dtype="float32")
+        elif source_path:
+            arr, source_rate = sf.read(source_path, dtype="float32")
+        else:
+            continue
+        if arr.ndim == 2:
+            arr = arr.mean(axis=1)
+        if source_rate != SAMPLE_RATE:
+            factor = math.gcd(int(source_rate), SAMPLE_RATE)
+            arr = resample_poly(
+                arr, SAMPLE_RATE // factor, int(source_rate) // factor
+            ).astype(np.float32)
+        if arr.ndim != 1 or len(arr) < SAMPLE_RATE // 2:
+            continue
+        rows.append({
+            "audio": np.asarray(arr, dtype=np.float32),
+            "text": text,
+            "sampling_rate": SAMPLE_RATE,
+        })
+        if len(rows) >= limit:
+            break
+    if not rows:
+        raise RuntimeError("No usable clips loaded from Trelis/CoSHE-500 eval split")
+    print(f"Loaded {len(rows)}/{limit} CoSHE conversational clips", flush=True)
     return rows
 
 
@@ -255,7 +297,7 @@ def score_model(model, dataset, processor, split_name, output_dir):
 def main():
     args = parse_args()
     global MAX_NEW_TOKENS, NO_REPEAT_NGRAM_SIZE, REPETITION_PENALTY
-    if args.max_steps < 1 or min(args.train_limit, args.validation_limit, args.test_limit, args.max_new_tokens) < 1:
+    if args.max_steps < 1 or min(args.train_limit, args.validation_limit, args.test_limit, args.coshe_limit, args.max_new_tokens) < 1:
         raise SystemExit("All sample limits, max-steps and max-new-tokens must be positive.")
     if args.no_repeat_ngram_size < 0 or args.repetition_penalty < 1.0 or args.learning_rate <= 0:
         raise SystemExit("Invalid decoding or learning-rate setting.")
@@ -289,8 +331,10 @@ def main():
     test_rows = load_examples("test", args.test_limit)
 
     print("LOADING_PROCESSOR_AND_MODEL", args.model, flush=True)
+    # The Hindi checkpoint provides model weights but omits processor files.
+    # Its base architecture is Whisper-small; load the matching upstream processor.
     processor = WhisperProcessor.from_pretrained(
-        args.model, language=LANGUAGE, task="transcribe"
+        "openai/whisper-small", language=LANGUAGE, task="transcribe"
     )
     model = WhisperForConditionalGeneration.from_pretrained(args.model)
     model.generation_config.language = LANGUAGE
@@ -304,10 +348,15 @@ def main():
     train_ds = featurize(train_rows, processor, augment=True)
     valid_ds = featurize(valid_rows, processor)
     test_ds = featurize(test_rows, processor)
+    coshe_rows = load_coshe_examples(args.coshe_limit)
+    coshe_clean_ds = featurize(coshe_rows, processor, augment=False)
+    coshe_noisy_ds = featurize(coshe_rows, processor, augment=True)
 
     # Baselines are collected before any gradient updates.
     baseline_valid = score_model(model, valid_ds, processor, "baseline_validation", out)
     baseline_test = score_model(model, test_ds, processor, "baseline_test", out)
+    baseline_coshe_clean = score_model(model, coshe_clean_ds, processor, "baseline_coshe_clean", out)
+    baseline_coshe_noisy = score_model(model, coshe_noisy_ds, processor, "baseline_coshe_noisy", out)
 
     model.config.use_cache = False
     lora = LoraConfig(
@@ -366,6 +415,8 @@ def main():
     adapted_test = score_model(
         trainer.model, test_ds, processor, "adapted_test", out
     )
+    adapted_coshe_clean = score_model(trainer.model, coshe_clean_ds, processor, "adapted_coshe_clean", out)
+    adapted_coshe_noisy = score_model(trainer.model, coshe_noisy_ds, processor, "adapted_coshe_noisy", out)
 
     summary = {
         "experiment": "whisper-small-hindi-lora-recheck-fleurs-cpu",
@@ -374,6 +425,8 @@ def main():
         "train_examples": len(train_ds),
         "validation_examples": len(valid_ds),
         "test_examples": len(test_ds),
+        "coshe_evaluation_examples": len(coshe_clean_ds),
+        "coshe_dataset": "Trelis/CoSHE-500 (CC-BY-NC-4.0; evaluation-only; non-commercial benchmark)",
         "training_steps": int(trainer.state.global_step),
         "training_seconds": round(train_seconds, 2),
         "compute": "GitHub-hosted CPU runner; no GPU",
@@ -384,6 +437,10 @@ def main():
         "adapted_validation": adapted_valid,
         "baseline_test": baseline_test,
         "adapted_test": adapted_test,
+        "baseline_coshe_clean": baseline_coshe_clean,
+        "adapted_coshe_clean": adapted_coshe_clean,
+        "baseline_coshe_noisy": baseline_coshe_noisy,
+        "adapted_coshe_noisy": adapted_coshe_noisy,
         "test_devanagari_ratio_delta_adapted_minus_baseline": round(
             adapted_test["devanagari_character_ratio"] - baseline_test["devanagari_character_ratio"], 6
         ),
@@ -403,6 +460,8 @@ def main():
             "A positive error delta means fine-tuning worsened the metric.",
             "The benchmark contains read Hindi speech only; code-switching and commerce terminology are not measured.",
             "Normalized WER/CER remove punctuation and normalize whitespace/case while retaining Indic combining marks.",
+            "CoSHE-500 is CC-BY-NC-4.0 and is used only for non-commercial evaluation, never training or commercial distribution.",
+            "Only a shuffled subset of CoSHE-500 eval is scored in this CPU smoke test.",
         ],
         "seed": SEED,
         "python": platform.python_version(),
