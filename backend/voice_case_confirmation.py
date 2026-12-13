@@ -117,10 +117,10 @@ class VoiceCaseConfirmationService:
         extracted_amount = amount_field.get("value") if isinstance(amount_field, dict) else None
         conflicts = facts.get("conflicts", [])
         explicit_amounts: set[Decimal] = set()
-        number_pattern = r"(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?"
+        number_pattern = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
         amount_patterns = (
-            rf"(?:₹|\\bINR\\s*)\\s*({number_pattern})",
-            rf"\\b({number_pattern})\\s*(?:rupees?|rs\\.?|INR|रुपये|रुपए|रुपया|रु\\.?)(?!\\w)",
+            rf"(?:₹|\bINR\s*)\s*({number_pattern})",
+            rf"\b({number_pattern})\s*(?:rupees?|rs\.?|INR|रुपये|रुपए|रुपया|रु\.?)(?!\w)",
         )
         for pattern in amount_patterns:
             for match in re.finditer(pattern, amount_safe_text, flags=re.IGNORECASE):
