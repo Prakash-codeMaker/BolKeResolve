@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded CPU Whisper-tiny LoRA fine-tuning smoke test on Hindi FLEURS.
+"""Bounded Hindi Whisper LoRA adaptation with normalized and repetition-aware evaluation.
 
 This script deliberately reports small-subset metrics as a smoke experiment.
 It never presents synthetic speech or a small benchmark as production ASR.
@@ -14,8 +14,9 @@ import math
 import os
 import platform
 import random
-import sys
+import re
 import time
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +33,7 @@ from transformers import (
     WhisperProcessor,
 )
 
-MODEL_ID = "openai/whisper-tiny"
+MODEL_ID = "zindagi-technologies/whisper-small-hindi"
 DATASET_ID = "google/fleurs"
 DATASET_CONFIG = "hi_in"
 LANGUAGE = "hindi"
@@ -46,8 +47,11 @@ def parse_args():
     p.add_argument("--validation-limit", type=int, default=12)
     p.add_argument("--test-limit", type=int, default=12)
     p.add_argument("--max-steps", type=int, default=600)
-    p.add_argument("--max-new-tokens", type=int, default=256)
-    p.add_argument("--output-dir", default="outputs/shopvoice-whisper-hindi-expanded")
+    p.add_argument("--max-new-tokens", type=int, default=128)
+    p.add_argument("--no-repeat-ngram-size", type=int, default=3)
+    p.add_argument("--repetition-penalty", type=float, default=1.08)
+    p.add_argument("--learning-rate", type=float, default=5e-6)
+    p.add_argument("--output-dir", default="outputs/shopvoice-whisper-hindi-v2")
     p.add_argument("--model", default=MODEL_ID)
     return p.parse_args()
 
@@ -132,7 +136,30 @@ class SpeechCollator:
         return x
 
 
-MAX_NEW_TOKENS = 256
+MAX_NEW_TOKENS = 128
+NO_REPEAT_NGRAM_SIZE = 3
+REPETITION_PENALTY = 1.08
+
+
+def normalize_for_scoring(text: str) -> str:
+    """Normalize punctuation/spacing while preserving Indic combining marks."""
+    text = unicodedata.normalize("NFKC", text).lower()
+    kept = []
+    for ch in text:
+        category = unicodedata.category(ch)
+        if ch.isspace() or category[0] in {"L", "M", "N"}:
+            kept.append(ch)
+        else:
+            kept.append(" ")
+    return " ".join("".join(kept).split())
+
+
+def repeated_ngram_fraction(text: str, n: int = 3) -> float:
+    tokens = normalize_for_scoring(text).split()
+    grams = [tuple(tokens[i:i + n]) for i in range(max(0, len(tokens) - n + 1))]
+    if not grams:
+        return 0.0
+    return (len(grams) - len(set(grams))) / len(grams)
 
 
 def devanagari_ratio(text: str) -> float:
@@ -146,7 +173,7 @@ def devanagari_ratio(text: str) -> float:
 
 def score_model(model, dataset, processor, split_name, output_dir):
     model.eval()
-    refs, hyps, script_ratios = [], [], []
+    refs, hyps, script_ratios, repetition_rates, length_ratios = [], [], [], [], []
     for i, sample in enumerate(dataset):
         input_features = torch.tensor(
             sample["input_features"], dtype=torch.float32
@@ -158,30 +185,48 @@ def score_model(model, dataset, processor, split_name, output_dir):
                 num_beams=1,
                 language=LANGUAGE,
                 task="transcribe",
+                no_repeat_ngram_size=NO_REPEAT_NGRAM_SIZE,
+                repetition_penalty=REPETITION_PENALTY,
             )
         hyp = processor.tokenizer.batch_decode(pred_ids, skip_special_tokens=True)[0]
         refs.append(sample["reference_text"])
         hyps.append(hyp)
         script_ratios.append(devanagari_ratio(hyp))
+        repetition_rates.append(repeated_ngram_fraction(hyp, n=3))
+        ref_words = normalize_for_scoring(sample["reference_text"]).split()
+        hyp_words = normalize_for_scoring(hyp).split()
+        length_ratios.append(len(hyp_words) / max(1, len(ref_words)))
         print(f"{split_name}: decoded {i + 1}/{len(dataset)}", flush=True)
 
+    norm_refs = [normalize_for_scoring(x) for x in refs]
+    norm_hyps = [normalize_for_scoring(x) for x in hyps]
     metrics = {
         "split": split_name,
         "n": len(refs),
-        "wer": float(wer(refs, hyps)),
-        "cer": float(cer(refs, hyps)),
+        "raw_wer": float(wer(refs, hyps)),
+        "raw_cer": float(cer(refs, hyps)),
+        "normalized_wer": float(wer(norm_refs, norm_hyps)),
+        "normalized_cer": float(cer(norm_refs, norm_hyps)),
         "devanagari_character_ratio": float(np.mean(script_ratios)),
+        "mean_repeated_trigram_fraction": float(np.mean(repetition_rates)),
+        "mean_output_reference_word_ratio": float(np.mean(length_ratios)),
+        "repetition_suppression": {
+            "no_repeat_ngram_size": NO_REPEAT_NGRAM_SIZE,
+            "repetition_penalty": REPETITION_PENALTY,
+        },
     }
     out = Path(output_dir)
     (out / f"{split_name}_metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     with (out / f"{split_name}_predictions.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["reference", "prediction", "devanagari_character_ratio"])
+        writer = csv.DictWriter(f, fieldnames=["reference", "prediction", "normalized_reference", "normalized_prediction", "devanagari_character_ratio", "repeated_trigram_fraction"])
         writer.writeheader()
         writer.writerows(
-            {"reference": r, "prediction": h, "devanagari_character_ratio": ratio}
-            for r, h, ratio in zip(refs, hyps, script_ratios)
+            {"reference": r, "prediction": h,
+             "normalized_reference": nr, "normalized_prediction": nh,
+             "devanagari_character_ratio": ratio, "repeated_trigram_fraction": rep}
+            for r, h, nr, nh, ratio, rep in zip(refs, hyps, norm_refs, norm_hyps, script_ratios, repetition_rates)
         )
     print("METRICS", json.dumps(metrics, ensure_ascii=False), flush=True)
     return metrics
@@ -189,10 +234,14 @@ def score_model(model, dataset, processor, split_name, output_dir):
 
 def main():
     args = parse_args()
-    global MAX_NEW_TOKENS
+    global MAX_NEW_TOKENS, NO_REPEAT_NGRAM_SIZE, REPETITION_PENALTY
     if args.max_steps < 1 or min(args.train_limit, args.validation_limit, args.test_limit, args.max_new_tokens) < 1:
         raise SystemExit("All sample limits, max-steps and max-new-tokens must be positive.")
+    if args.no_repeat_ngram_size < 0 or args.repetition_penalty < 1.0 or args.learning_rate <= 0:
+        raise SystemExit("Invalid decoding or learning-rate setting.")
     MAX_NEW_TOKENS = args.max_new_tokens
+    NO_REPEAT_NGRAM_SIZE = args.no_repeat_ngram_size
+    REPETITION_PENALTY = args.repetition_penalty
     random.seed(SEED)
     np.random.seed(SEED)
     torch.manual_seed(SEED)
@@ -224,9 +273,6 @@ def main():
         args.model, language=LANGUAGE, task="transcribe"
     )
     model = WhisperForConditionalGeneration.from_pretrained(args.model)
-    decoder_prompt = processor.get_decoder_prompt_ids(
-        language=LANGUAGE, task="transcribe"
-    )
     model.generation_config.language = LANGUAGE
     model.generation_config.task = "transcribe"
     # Current Transformers Whisper generation uses language/task directly;
@@ -259,8 +305,8 @@ def main():
         per_device_train_batch_size=1,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=2,
-        learning_rate=2e-5,
-        warmup_steps=max(10, min(50, args.max_steps // 10)),
+        learning_rate=args.learning_rate,
+        warmup_steps=max(5, min(20, args.max_steps // 10)),
         max_steps=args.max_steps,
         logging_steps=1,
         save_strategy="no",
@@ -302,7 +348,7 @@ def main():
     )
 
     summary = {
-        "experiment": "whisper-tiny-lora-hindi-fleurs-cpu-smoke",
+        "experiment": "whisper-small-hindi-lora-recheck-fleurs-cpu",
         "base_model": args.model,
         "dataset": f"{DATASET_ID}:{DATASET_CONFIG}",
         "train_examples": len(train_ds),
@@ -311,6 +357,8 @@ def main():
         "training_steps": int(trainer.state.global_step),
         "training_seconds": round(train_seconds, 2),
         "compute": "GitHub-hosted CPU runner; no GPU",
+        "decoding": {"max_new_tokens": MAX_NEW_TOKENS, "no_repeat_ngram_size": NO_REPEAT_NGRAM_SIZE, "repetition_penalty": REPETITION_PENALTY},
+        "learning_rate": args.learning_rate,
         "baseline_validation": baseline_valid,
         "adapted_validation": adapted_valid,
         "baseline_test": baseline_test,
@@ -318,17 +366,22 @@ def main():
         "test_devanagari_ratio_delta_adapted_minus_baseline": round(
             adapted_test["devanagari_character_ratio"] - baseline_test["devanagari_character_ratio"], 6
         ),
-        "test_wer_delta_adapted_minus_baseline": round(
-            adapted_test["wer"] - baseline_test["wer"], 6
+        "test_normalized_wer_delta_adapted_minus_baseline": round(
+            adapted_test["normalized_wer"] - baseline_test["normalized_wer"], 6
         ),
-        "test_cer_delta_adapted_minus_baseline": round(
-            adapted_test["cer"] - baseline_test["cer"], 6
+        "test_normalized_cer_delta_adapted_minus_baseline": round(
+            adapted_test["normalized_cer"] - baseline_test["normalized_cer"], 6
+        ),
+        "test_repeated_trigram_delta_adapted_minus_baseline": round(
+            adapted_test["mean_repeated_trigram_fraction"] - baseline_test["mean_repeated_trigram_fraction"], 6
         ),
         "limitations": [
             "FLEURS Hindi read-speech is not a commerce-domain benchmark.",
             "CPU-only experiment; no GPU was used.",
             "No real-world Hinglish, product-entity or noisy-field performance is claimed.",
             "A positive error delta means fine-tuning worsened the metric.",
+            "The benchmark contains read Hindi speech only; code-switching and commerce terminology are not measured.",
+            "Normalized WER/CER remove punctuation and normalize whitespace/case while retaining Indic combining marks.",
         ],
         "seed": SEED,
         "python": platform.python_version(),
