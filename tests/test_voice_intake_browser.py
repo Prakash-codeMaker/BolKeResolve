@@ -128,8 +128,9 @@ class VoiceIntakeBrowserTests(unittest.TestCase):
                 )
 
             page.get_by_text("Confirmation complete").wait_for(timeout=10000)
-            page.locator("#amount").fill("850")
             page.locator("#intakeNextButton").click()
+            page.locator("#amount").fill("850")
+            page.locator("#merchant").fill("Zomato")
             page.locator("#safeDataCheck").check()
             page.locator("#createCaseButton").wait_for(state="visible")
             page.locator("#createCaseButton").click()
