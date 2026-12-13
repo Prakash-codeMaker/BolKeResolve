@@ -66,14 +66,21 @@ class TransactionalConfirmationGateTests(unittest.TestCase):
         blocked = self.gate.prepare(SlotType.PAYMENT_AMOUNT, "2499")
         self.assertEqual(blocked.status, GateStatus.BLOCKED_CONTEXT)
         self.assertIsNone(blocked.session)
+        missing_currency = self.gate.prepare(
+            SlotType.PAYMENT_AMOUNT, "2499", context={"payee": "ACME Stores"}
+        )
+        self.assertEqual(missing_currency.status, GateStatus.BLOCKED_CONTEXT)
 
         result = self.gate.prepare(
             SlotType.PAYMENT_AMOUNT, "2,499",
             context={"payee": "ACME Stores", "currency": "INR"}
         )
         self.assertEqual(result.status, GateStatus.CONFIRMATION_REQUIRED)
-        self.assertIn("INR 2,499.00 to ACME Stores", result.prompt)
-        confirmed = self.gate.record_response(result.session, "haan")
+        self.assertIn("₹2,499.00 (INR) to ACME Stores", result.prompt)
+        spoken_yes = self.gate.record_response(result.session, "haan")
+        self.assertEqual(spoken_yes.status, GateStatus.CONFIRMATION_REQUIRED)
+        self.assertEqual(spoken_yes.reason_code, "PAYMENT_REQUIRES_IN_APP_CONFIRMATION")
+        confirmed = self.gate.record_response(result.session, "yes", channel="ui")
         self.assertEqual(confirmed.status, GateStatus.CONFIRMED)
 
     def test_phone_prompt_masks_all_but_last_four_digits(self):
@@ -114,6 +121,23 @@ class TransactionalConfirmationGateTests(unittest.TestCase):
                 result = self.gate.recapture(result.session, "482719")
         self.assertEqual(result.status, GateStatus.HANDOFF_REQUIRED)
         self.assertFalse(self.gate.consume_for_action(result.session, result.receipt))
+
+
+    def test_receipt_is_bound_to_confirmed_payee_context(self):
+        result = self.gate.prepare(
+            SlotType.PAYMENT_AMOUNT, "2499",
+            context={"payee": "Store A", "currency": "INR"}
+        )
+        confirmed = self.gate.record_response(result.session, "yes", channel="ui")
+        result.session.context["payee"] = "Store B"
+        self.assertFalse(self.gate.consume_for_action(result.session, confirmed.receipt))
+
+    def test_expired_receipt_cannot_authorize(self):
+        from dataclasses import replace
+        result = self.gate.prepare(SlotType.ORDER_ID, "482719")
+        confirmed = self.gate.record_response(result.session, "yes")
+        expired = replace(confirmed.receipt, expires_at_utc="2000-01-01T00:00:00+00:00")
+        self.assertFalse(self.gate.consume_for_action(result.session, expired))
 
     def test_audit_record_never_contains_raw_candidate(self):
         candidate = "928374651020"
