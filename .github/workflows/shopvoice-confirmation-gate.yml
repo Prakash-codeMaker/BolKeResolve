@@ -18,6 +18,9 @@ on:
       - "tests/test_extraction.py"
       - "tests/test_resolution.py"
       - "research/SHOPVOICE_VOICE_TO_CASE_INTEGRATION.md"
+      - "requirements-test.txt"
+      - "tests/test_voice_confirmation_persistence.py"
+      - "tests/test_voice_intake_browser.py"
   workflow_dispatch:
 
 permissions:
@@ -26,7 +29,7 @@ permissions:
 jobs:
   test-confirmation-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,12 +45,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+          python -m pip install -r requirements-test.txt
+      - name: Install Chromium for browser tests
+        run: python -m playwright install --with-deps chromium
       - name: Check frontend JavaScript syntax
         run: node --check frontend/app.js
       - name: Run confirmation policy unit tests
         run: python -m unittest discover -s tests -p "test_shopvoice_transactional_confirmation.py" -v
       - name: Run voice-to-case end-to-end tests
         run: python -m unittest discover -s tests -p "test_voice_case_confirmation.py" -v
+      - name: Run encrypted confirmation persistence tests
+        run: python -m unittest discover -s tests -p "test_voice_confirmation_persistence.py" -v
+      - name: Run real browser microphone-to-case test
+        env:
+          BOLKE_ENV: test
+        run: python -m unittest discover -s tests -p "test_voice_intake_browser.py" -v
       - name: Run extraction regression tests
         run: python -m unittest discover -s tests -p "test_extraction.py" -v
       - name: Run resolution API regression tests
