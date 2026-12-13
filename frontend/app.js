@@ -48,6 +48,7 @@ let liveRoomLastAssistantSignature='';
 let liveRoomMultilingualAvailable=false, liveRoomVisionAvailable=false, liveRoomAiConsent=false, liveRoomCaseAIAvailable=false, liveRoomCaseAIConsent=false, liveRoomGuidanceOverride=null, liveRoomPendingAiAnalysisId='';
 let liveRoomEvidenceFilter='all', liveRoomPendingChecklistKey='', liveRoomSupportDraftEdited='';
 let recordingBuffers=[], recordingRate=16000, recordingStartedAt=0, recordingTimer=null, recording=false, toastTimer=null;
+let voiceInputActive=false, voiceConfirmationFlowId='', voiceConfirmationToken='', voiceConfirmationTranscript='', voiceConfirmationPending=[], voiceConfirmationBlocked=false;
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeHttpsUrl(value){try{const url=new URL(String(value||''));return url.protocol==='https:'?url.href:'';}catch(_){return '';}}
 function prettyDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});}
@@ -490,6 +491,112 @@ function concatenate(buffers){const n=buffers.reduce((s,b)=>s+b.length,0),out=ne
 function resample(input,fromRate,toRate){if(fromRate===toRate)return input;const ratio=fromRate/toRate,n=Math.max(1,Math.floor(input.length/ratio)),out=new Float32Array(n);for(let i=0;i<n;i++){const start=Math.floor(i*ratio),end=Math.min(Math.floor((i+1)*ratio),input.length);let sum=0,count=0;for(let j=start;j<end;j++){sum+=input[j];count++;}out[i]=count?sum/count:input[Math.min(start,input.length-1)]||0;}return out;}
 function encodeWav(samples,sr){const ab=new ArrayBuffer(44+samples.length*2),v=new DataView(ab),ws=(off,s)=>[...s].forEach((c,i)=>v.setUint8(off+i,c.charCodeAt(0)));ws(0,'RIFF');v.setUint32(4,36+samples.length*2,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,samples.length*2,true);let off=44;for(let i=0;i<samples.length;i++,off+=2){const x=Math.max(-1,Math.min(1,samples[i]));v.setInt16(off,x<0?x*32768:x*32767,true);}return new Blob([v],{type:'audio/wav'});}
 function cleanupRecording(){recording=false;clearInterval(recordingTimer);recordingTimer=null;try{processorNode?.disconnect();}catch(_){}try{audioSourceNode?.disconnect();}catch(_){}try{gainNode?.disconnect();}catch(_){}mediaStream?.getTracks().forEach(t=>t.stop());mediaStream=null;processorNode=null;audioSourceNode=null;gainNode=null;if(audioContext)audioContext.close().catch(()=>{});audioContext=null;$('#recordButton').classList.remove('recording');$('#recordIcon').textContent='●';$('#recordLabel').textContent='Start recording';$('#waveBars').classList.remove('active');}
+function resetVoiceConfirmationState({hide=true}={}){
+  voiceConfirmationFlowId='';
+  voiceConfirmationToken='';
+  voiceConfirmationTranscript='';
+  voiceConfirmationPending=[];
+  voiceConfirmationBlocked=false;
+  const panel=$('#voiceConfirmationPanel');
+  if(panel&&hide){panel.hidden=true;panel.innerHTML='';}
+}
+function renderVoiceConfirmationPanel({message='',slots=[],ready=false,manual=false,confirmedCount=0}={}){
+  const panel=$('#voiceConfirmationPanel');if(!panel)return;
+  panel.hidden=false;
+  if(ready){
+    panel.innerHTML=\`<div class="voice-confirmation-heading"><span class="section-kicker">VOICE DETAILS CHECKED</span><h3>These details are confirmed.</h3><p>\${escapeHtml(message||'You confirmed each numeric detail read back from your recording. You can continue to review and save your case.')}</p><span class="voice-confirmation-ready">✓ Confirmation complete</span></div>\`;
+    return;
+  }
+  const slotMarkup=slots.map(slot=>\`<article class="voice-confirmation-item"><p>\${escapeHtml(slot.prompt)}</p><button type="button" class="button button-outline voice-confirm-slot" data-confirm-voice-slot="\${escapeHtml(slot.session_id)}">Yes, this is correct</button></article>\`).join('');
+  const footer=manual
+    ?'<p class="voice-confirmation-caution">Please shorten or split the story, or correct the transcript manually. The case cannot be saved from this voice transcript until the details can be checked.</p>'
+    :\`<p class="voice-confirmation-progress">\${confirmedCount?\`\${confirmedCount} detail\${confirmedCount===1?'':'s'} confirmed. \`:''}Confirm each detail before saving. A rejected or unclear value will not be used.</p>\`;
+  panel.innerHTML=\`<div class="voice-confirmation-heading"><span class="section-kicker">CHECK BEFORE SAVING</span><h3>Let’s verify the numbers we heard.</h3><p>\${escapeHtml(message||'We detected an amount or reference number in your recording. Please check each read-back carefully.')}</p></div>\${slotMarkup?\`<div class="voice-confirmation-items">\${slotMarkup}</div>\`:''}\${footer}<div class="voice-confirmation-actions"><button type="button" class="button button-quiet" data-reject-voice-confirmation>Not correct — edit the story</button></div>\`;
+}
+async function ensureVoiceConfirmation(transcript){
+  if(!voiceInputActive)return true;
+  const clean=String(transcript||'').trim();
+  if(voiceConfirmationTranscript===clean){
+    if(voiceConfirmationToken)return true;
+    if(voiceConfirmationFlowId||voiceConfirmationBlocked)return false;
+  }
+  const result=await api('/api/voice/confirmation/prepare',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({transcript:clean})
+  });
+  voiceConfirmationTranscript=clean;
+  voiceConfirmationToken='';
+  voiceConfirmationFlowId=result.flow_id||'';
+  voiceConfirmationPending=Array.isArray(result.slots)?result.slots:[];
+  voiceConfirmationBlocked=!!result.manual_review_required;
+  if(!result.requires_confirmation){
+    resetVoiceConfirmationState({hide:true});
+    voiceConfirmationTranscript=clean;
+    return true;
+  }
+  if(result.manual_review_required){
+    renderVoiceConfirmationPanel({message:result.message||'We found too many numeric details to read back safely.',manual:true});
+    return false;
+  }
+  renderVoiceConfirmationPanel({slots:voiceConfirmationPending,message:'These fields were extracted from your words, not checked against a bank or merchant. Confirm only what you can verify.'});
+  return false;
+}
+$('#voiceConfirmationPanel')?.addEventListener('click',async event=>{
+  const confirmButton=event.target.closest('[data-confirm-voice-slot]');
+  const rejectButton=event.target.closest('[data-reject-voice-confirmation]');
+  if(rejectButton){
+    const first=voiceConfirmationPending[0];
+    if(voiceConfirmationFlowId&&first){
+      try{
+        await api('/api/voice/confirmation/respond',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({flow_id:voiceConfirmationFlowId,session_id:first.session_id,confirmed:false})
+        });
+      }catch(_){}
+    }
+    resetVoiceConfirmationState();
+    setVoiceFeedback('Nothing was saved. Correct the transcript or record your story again, then review the numbers.',true);
+    return;
+  }
+  if(!confirmButton||!voiceConfirmationFlowId)return;
+  confirmButton.disabled=true;confirmButton.textContent='Checking…';
+  try{
+    const response=await api('/api/voice/confirmation/respond',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({flow_id:voiceConfirmationFlowId,session_id:confirmButton.dataset.confirmVoiceSlot,confirmed:true})
+    });
+    if(response.cancelled){
+      resetVoiceConfirmationState();
+      setVoiceFeedback(response.message||'Please review the story again.',true);
+      return;
+    }
+    if(response.ready){
+      voiceConfirmationToken=String(response.confirmation_token||'');
+      voiceConfirmationPending=[];
+      voiceConfirmationFlowId='';
+      voiceConfirmationTranscript=$('#description')?.value?.trim()||voiceConfirmationTranscript;
+      voiceConfirmationBlocked=!voiceConfirmationToken;
+      renderVoiceConfirmationPanel({ready:!!voiceConfirmationToken,message:'You confirmed every read-back. Review the rest of your case before saving.'});
+      setVoiceFeedback('Numeric details confirmed. You can continue to review and save the case.');
+      return;
+    }
+    voiceConfirmationPending=Array.isArray(response.remaining_slots)?response.remaining_slots:[];
+    renderVoiceConfirmationPanel({
+      slots:voiceConfirmationPending,
+      confirmedCount:Number(response.confirmed_count||0),
+      message:'One detail was confirmed. Please check the remaining read-back.'
+    });
+  }catch(error){
+    confirmButton.disabled=false;confirmButton.textContent='Yes, this is correct';
+    setVoiceFeedback(error.message||'Could not record that confirmation. Please try again.',true);
+  }
+});
+$('#description')?.addEventListener('input',()=>{
+  if(voiceInputActive&&voiceConfirmationTranscript&&($('#description')?.value?.trim()||'')!==voiceConfirmationTranscript){
+    resetVoiceConfirmationState();
+  }
+});
 async function transcribeRecordedAudio(wav,languageCode){
   $('#recordState').textContent='Transcribing your recording…';
   setVoiceFeedback('Working on your transcript. Please wait…');
@@ -500,6 +607,8 @@ async function transcribeRecordedAudio(wav,languageCode){
     f.append('language_code',languageCode);
     const out=await api('/api/voice/transcribe',{method:'POST',body:f});
     const transcript=String(out.transcript||'').trim();
+    voiceInputActive=true;
+    resetVoiceConfirmationState();
     $('#description').value=transcript;
     syncSprintPreviewAvailability();markPreviewStale();
     lastDetectedSpeechLanguageCode=out.detected_language_code||inferLanguageCodeFromText(transcript);
@@ -516,6 +625,7 @@ async function transcribeRecordedAudio(wav,languageCode){
     lastExtractionText=transcript;
     const autofill=applyExtractedFacts(extracted);
     renderExtractedFacts(extracted,autofill);
+    await ensureVoiceConfirmation(transcript);
     $('#recordState').textContent='Your words are ready to review';
     if(out.redacted_types?.length){
       setVoiceFeedback('Your words are ready. We hid some sensitive-looking details; please check the wording before saving.');
@@ -666,13 +776,21 @@ async function createCase(){
   if(payload.description.length<8){errorBox.textContent='Please describe what happened in at least 8 characters. Type it or use voice input.';errorBox.hidden=false;$('#description').focus();return;}
   if(!$('#safeDataCheck').checked){errorBox.textContent='Please confirm that you have not included passwords, OTPs or payment PINs, and that you have permission to share the files.';errorBox.hidden=false;return;}
   if($('#amount').value.trim()&&payload.amount===null){errorBox.textContent='Enter a valid amount, or leave the field empty.';errorBox.hidden=false;return;}
+  if(voiceInputActive){
+    try{
+      const ready=await ensureVoiceConfirmation(payload.description);
+      if(!ready){errorBox.textContent='Please confirm every amount or reference number read back above before saving. If a detail is wrong, edit the story and review it again.';errorBox.hidden=false;$('#voiceConfirmationPanel')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
+      payload.voice_input=true;
+      payload.voice_confirmation_token=voiceConfirmationToken;
+    }catch(error){errorBox.textContent=error.message||'We could not verify the voice details. Please try the confirmation step again.';errorBox.hidden=false;return;}
+  }
   if(authRequired&&!signedInUser){pendingAuthAction='create-case';showAuthGate('Sign in or create a private account to save this Resolution Passport. Your story and first-pass suggestion will stay on this screen.');return;}
   const button=$('#createCaseButton');button.disabled=true;button.innerHTML='<span class="button-spinner"></span> Saving your case…';
   try{
     const item=await api('/api/cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});currentCaseId=item.case_id;const uploadErrors=[];
     for(const file of selectedEvidenceFiles){const form=new FormData();form.append('file',file);try{await api(`/api/cases/${encodeURIComponent(currentCaseId)}/evidence`,{method:'POST',body:form});}catch(err){uploadErrors.push(`${file.name}: ${err.message}`);}}
     if(pendingSharedIntakeToken){try{await attachSharedIntakeToCase(currentCaseId,false);}catch(err){pendingSharedIntakeAttachCaseId=currentCaseId;uploadErrors.push(`Shared item still needs adding: ${err.message}`);}}
-    activeCaseTab='overview';selectedEvidenceFiles=[];renderSelectedFiles();$('#description').value='';$('#issueType').value='Other payment issue';syncIssueChoiceFromSelect();$('#merchant').value='';$('#amount').value='';$('#paymentDate').value='';$('#paymentStatus').value='unknown';$('#contactedSupport').value='';$('#safeDataCheck').checked=false;$('#resolutionPreview').hidden=true;$('#intakeEvidencePanel').hidden=true;$('#intakeEvidenceToggle').setAttribute('aria-expanded','false');$('#formError').hidden=true;updateCharCount();syncSprintPreviewAvailability();markPreviewStale();setIntakeStep(1,{scroll:false});showView('detail');
+    activeCaseTab='overview';selectedEvidenceFiles=[];renderSelectedFiles();voiceInputActive=false;resetVoiceConfirmationState();$('#description').value='';$('#issueType').value='Other payment issue';syncIssueChoiceFromSelect();$('#merchant').value='';$('#amount').value='';$('#paymentDate').value='';$('#paymentStatus').value='unknown';$('#contactedSupport').value='';$('#safeDataCheck').checked=false;$('#resolutionPreview').hidden=true;$('#intakeEvidencePanel').hidden=true;$('#intakeEvidenceToggle').setAttribute('aria-expanded','false');$('#formError').hidden=true;updateCharCount();syncSprintPreviewAvailability();markPreviewStale();setIntakeStep(1,{scroll:false});showView('detail');
     if(uploadErrors.length)showToast(`Case saved. Some evidence could not be uploaded: ${uploadErrors.join(' ')}`,'error');else if(item.redaction_types?.length)showToast(`Case ${currentCaseId} saved. Sensitive-looking ${item.redaction_types.join(', ')} values were redacted; review the saved story.`,'error');else showToast(`Case ${currentCaseId} created with guided next steps.`);
   }catch(err){errorBox.textContent=err.message;errorBox.hidden=false;}finally{button.disabled=false;button.innerHTML='Save my case <span>↗</span>'; }
 }
