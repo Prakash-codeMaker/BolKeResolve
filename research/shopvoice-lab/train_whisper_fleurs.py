@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import resample_poly
+from scipy.signal import butter, resample_poly, sosfilt
 import torch
 from datasets import Audio, Dataset, load_dataset
 from jiwer import cer, wer
@@ -99,11 +99,31 @@ def load_examples(split: str, limit: int):
     return rows
 
 
-def featurize(rows, processor):
+def augment_training_audio(audio: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Apply deterministic-per-run gain, noise and mild band-limit augmentation."""
+    x = np.asarray(audio, dtype=np.float32).copy()
+    if rng.random() < 0.75:
+        x *= float(rng.uniform(0.75, 1.20))
+    if rng.random() < 0.80:
+        signal_rms = float(np.sqrt(np.mean(x * x) + 1e-9))
+        snr_db = float(rng.uniform(14.0, 32.0))
+        noise_rms = signal_rms / (10.0 ** (snr_db / 20.0))
+        x += rng.normal(0.0, noise_rms, size=x.shape).astype(np.float32)
+    if rng.random() < 0.25:
+        low = float(rng.uniform(80.0, 220.0))
+        high = float(rng.uniform(3200.0, 7000.0))
+        sos = butter(2, [low, high], btype="bandpass", fs=SAMPLE_RATE, output="sos")
+        x = sosfilt(sos, x).astype(np.float32)
+    return np.clip(x, -1.0, 1.0).astype(np.float32)
+
+
+def featurize(rows, processor, augment=False):
     prepared = []
+    rng = np.random.default_rng(SEED)
     for i, row in enumerate(rows):
+        waveform = augment_training_audio(row["audio"], rng) if augment else row["audio"]
         features = processor.feature_extractor(
-            row["audio"], sampling_rate=row["sampling_rate"]
+            waveform, sampling_rate=row["sampling_rate"]
         ).input_features[0]
         labels = processor.tokenizer(row["text"]).input_ids
         prepared.append({
@@ -281,7 +301,7 @@ def main():
     model.config.use_cache = True
 
     print("FEATURE_EXTRACTION", flush=True)
-    train_ds = featurize(train_rows, processor)
+    train_ds = featurize(train_rows, processor, augment=True)
     valid_ds = featurize(valid_rows, processor)
     test_ds = featurize(test_rows, processor)
 
@@ -359,6 +379,7 @@ def main():
         "compute": "GitHub-hosted CPU runner; no GPU",
         "decoding": {"max_new_tokens": MAX_NEW_TOKENS, "no_repeat_ngram_size": NO_REPEAT_NGRAM_SIZE, "repetition_penalty": REPETITION_PENALTY},
         "learning_rate": args.learning_rate,
+        "training_augmentation": {"gain_probability": 0.75, "noise_probability": 0.80, "noise_snr_db": [14.0, 32.0], "bandpass_probability": 0.25},
         "baseline_validation": baseline_valid,
         "adapted_validation": adapted_valid,
         "baseline_test": baseline_test,
