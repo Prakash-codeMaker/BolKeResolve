@@ -3831,6 +3831,9 @@ def preview_extraction(request: ExtractPreviewRequest, http_request: Request):
 
 def _voice_confirmation_owner(request: Request) -> str:
     user_id = CURRENT_USER_ID.get()
+    if not user_id:
+        session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
+        user_id = lookup_session_user(session_token) if session_token else None
     if user_id:
         return "user:" + str(user_id)
     session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
