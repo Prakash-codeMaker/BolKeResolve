@@ -48,7 +48,7 @@ let liveRoomLastAssistantSignature='';
 let liveRoomMultilingualAvailable=false, liveRoomVisionAvailable=false, liveRoomAiConsent=false, liveRoomCaseAIAvailable=false, liveRoomCaseAIConsent=false, liveRoomGuidanceOverride=null, liveRoomPendingAiAnalysisId='';
 let liveRoomEvidenceFilter='all', liveRoomPendingChecklistKey='', liveRoomSupportDraftEdited='';
 let recordingBuffers=[], recordingRate=16000, recordingStartedAt=0, recordingTimer=null, recording=false, toastTimer=null;
-let voiceInputActive=false, voiceConfirmationFlowId='', voiceConfirmationToken='', voiceConfirmationTranscript='', voiceConfirmationPending=[], voiceConfirmationBlocked=false;
+let voiceInputActive=false, voiceTranscriptionAttestation='', voiceTranscriptionTranscript='', voiceConfirmationFlowId='', voiceConfirmationToken='', voiceConfirmationTranscript='', voiceConfirmationPending=[], voiceConfirmationBlocked=false;
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeHttpsUrl(value){try{const url=new URL(String(value||''));return url.protocol==='https:'?url.href:'';}catch(_){return '';}}
 function prettyDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});}
@@ -523,7 +523,7 @@ async function ensureVoiceConfirmation(transcript){
   const result=await api('/api/voice/confirmation/prepare',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({transcript:clean})
+    body:JSON.stringify({transcript:clean,transcription_attestation:voiceTranscriptionAttestation})
   });
   voiceConfirmationTranscript=clean;
   voiceConfirmationToken='';
@@ -593,7 +593,18 @@ $('#voiceConfirmationPanel')?.addEventListener('click',async event=>{
   }
 });
 $('#description')?.addEventListener('input',()=>{
-  if(voiceInputActive&&voiceConfirmationTranscript&&($('#description')?.value?.trim()||'')!==voiceConfirmationTranscript){
+  const current=$('#description')?.value?.trim()||'';
+  if(voiceInputActive&&voiceTranscriptionTranscript&&current!==voiceTranscriptionTranscript){
+    // An edited ASR transcript is now user-authored text. Do not claim the server's
+    // original transcript attestation still covers the edited wording.
+    voiceInputActive=false;
+    voiceTranscriptionAttestation='';
+    voiceTranscriptionTranscript='';
+    resetVoiceConfirmationState();
+    setVoiceFeedback('You edited the transcript, so this story will be saved as typed input. Please review it before saving.');
+    return;
+  }
+  if(voiceInputActive&&voiceConfirmationTranscript&&current!==voiceConfirmationTranscript){
     resetVoiceConfirmationState();
   }
 });
@@ -607,8 +618,12 @@ async function transcribeRecordedAudio(wav,languageCode){
     f.append('language_code',languageCode);
     const out=await api('/api/voice/transcribe',{method:'POST',body:f});
     const transcript=String(out.transcript||'').trim();
+    const attestation=String(out.transcription_attestation||'');
+    if(!attestation)throw new Error('The server could not verify the audio transcript. Please record again or type your story.');
     voiceInputActive=true;
     resetVoiceConfirmationState();
+    voiceTranscriptionAttestation=attestation;
+    voiceTranscriptionTranscript=transcript;
     $('#description').value=transcript;
     syncSprintPreviewAvailability();markPreviewStale();
     lastDetectedSpeechLanguageCode=out.detected_language_code||inferLanguageCodeFromText(transcript);
@@ -782,6 +797,7 @@ async function createCase(){
       if(!ready){errorBox.textContent='Please confirm every amount or reference number read back above before saving. If a detail is wrong, edit the story and review it again.';errorBox.hidden=false;$('#voiceConfirmationPanel')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
       payload.voice_input=true;
       payload.voice_confirmation_token=voiceConfirmationToken;
+      payload.voice_transcription_attestation=voiceTranscriptionAttestation;
     }catch(error){errorBox.textContent=error.message||'We could not verify the voice details. Please try the confirmation step again.';errorBox.hidden=false;return;}
   }
   if(authRequired&&!signedInUser){pendingAuthAction='create-case';showAuthGate('Sign in or create a private account to save this Resolution Passport. Your story and first-pass suggestion will stay on this screen.');return;}
@@ -790,7 +806,7 @@ async function createCase(){
     const item=await api('/api/cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});currentCaseId=item.case_id;const uploadErrors=[];
     for(const file of selectedEvidenceFiles){const form=new FormData();form.append('file',file);try{await api(`/api/cases/${encodeURIComponent(currentCaseId)}/evidence`,{method:'POST',body:form});}catch(err){uploadErrors.push(`${file.name}: ${err.message}`);}}
     if(pendingSharedIntakeToken){try{await attachSharedIntakeToCase(currentCaseId,false);}catch(err){pendingSharedIntakeAttachCaseId=currentCaseId;uploadErrors.push(`Shared item still needs adding: ${err.message}`);}}
-    activeCaseTab='overview';selectedEvidenceFiles=[];renderSelectedFiles();voiceInputActive=false;resetVoiceConfirmationState();$('#description').value='';$('#issueType').value='Other payment issue';syncIssueChoiceFromSelect();$('#merchant').value='';$('#amount').value='';$('#paymentDate').value='';$('#paymentStatus').value='unknown';$('#contactedSupport').value='';$('#safeDataCheck').checked=false;$('#resolutionPreview').hidden=true;$('#intakeEvidencePanel').hidden=true;$('#intakeEvidenceToggle').setAttribute('aria-expanded','false');$('#formError').hidden=true;updateCharCount();syncSprintPreviewAvailability();markPreviewStale();setIntakeStep(1,{scroll:false});showView('detail');
+    activeCaseTab='overview';selectedEvidenceFiles=[];renderSelectedFiles();voiceInputActive=false;voiceTranscriptionAttestation='';voiceTranscriptionTranscript='';resetVoiceConfirmationState();$('#description').value='';$('#issueType').value='Other payment issue';syncIssueChoiceFromSelect();$('#merchant').value='';$('#amount').value='';$('#paymentDate').value='';$('#paymentStatus').value='unknown';$('#contactedSupport').value='';$('#safeDataCheck').checked=false;$('#resolutionPreview').hidden=true;$('#intakeEvidencePanel').hidden=true;$('#intakeEvidenceToggle').setAttribute('aria-expanded','false');$('#formError').hidden=true;updateCharCount();syncSprintPreviewAvailability();markPreviewStale();setIntakeStep(1,{scroll:false});showView('detail');
     if(uploadErrors.length)showToast(`Case saved. Some evidence could not be uploaded: ${uploadErrors.join(' ')}`,'error');else if(item.redaction_types?.length)showToast(`Case ${currentCaseId} saved. Sensitive-looking ${item.redaction_types.join(', ')} values were redacted; review the saved story.`,'error');else showToast(`Case ${currentCaseId} created with guided next steps.`);
   }catch(err){errorBox.textContent=err.message;errorBox.hidden=false;}finally{button.disabled=false;button.innerHTML='Save my case <span>↗</span>'; }
 }
