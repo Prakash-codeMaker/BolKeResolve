@@ -774,6 +774,7 @@ class CaseCreate(BaseModel):
     description: str = Field(min_length=8, max_length=5000)
     voice_input: bool = False
     voice_confirmation_token: str = Field(default="", max_length=200)
+    voice_transcription_attestation: str = Field(default="", max_length=200)
 
 
 
@@ -796,6 +797,7 @@ class ExtractPreviewRequest(BaseModel):
 
 class VoiceConfirmationPrepareRequest(BaseModel):
     transcript: str = Field(min_length=8, max_length=5000)
+    transcription_attestation: str = Field(min_length=32, max_length=200)
 
 
 class VoiceConfirmationRespondRequest(BaseModel):
@@ -3616,7 +3618,6 @@ async def transcribe_audio(
     if not auto_mode and requested_language not in LANGUAGES:
         raise HTTPException(status_code=400, detail="Choose Auto-detect or a supported speech language.")
 
-    key = check_gnani_key()
     session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
     anonymous_in_production = AUTH_REQUIRED and not lookup_session_user(session_token)
     if anonymous_in_production:
@@ -3636,6 +3637,29 @@ async def transcribe_audio(
             status_code=415,
             detail=f"Please use a WAV, MP3, OGG, FLAC, AAC or M4A recording. This file type is not supported. You can type your complaint instead.",
         )
+
+    # A deliberately isolated test adapter lets Playwright exercise the real browser,
+    # API, attestation and save path without provider credentials. It cannot activate in
+    # development or production even if the environment variable is accidentally set.
+    if DEPLOYMENT_ENV == "test" and os.getenv("BOLKE_TEST_STT_TRANSCRIPT", "").strip():
+        raw_transcript = os.getenv("BOLKE_TEST_STT_TRANSCRIPT", "").strip()
+        scrubbed = scrub_sensitive_text(raw_transcript)
+        try:
+            attestation = voice_case_confirmation_service.issue_transcription_attestation(
+                scrubbed.text, owner_id=_voice_confirmation_owner(request)
+            )
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
+        return {
+            "transcript": scrubbed.text,
+            "redacted_types": scrubbed.redacted_types,
+            "extracted_facts": extract_case_facts(scrubbed.text),
+            "detected_language_code": "en-IN",
+            "transcription_attestation": attestation,
+            "note": "Test speech adapter; no external speech provider was called.",
+        }
+
+    key = check_gnani_key()
 
     # Prisma v3.0's documented Auto-LID contract is language_code=indic-auto
     # together with model=prisma-v3.0. A locale list without the model selector
@@ -3744,6 +3768,12 @@ async def transcribe_audio(
         raw_transcript = transliterate_english_phonetics(raw_transcript)
     scrubbed = scrub_sensitive_text(raw_transcript)
     extracted_facts = extract_case_facts(scrubbed.text)
+    try:
+        attestation = voice_case_confirmation_service.issue_transcription_attestation(
+            scrubbed.text, owner_id=_voice_confirmation_owner(request)
+        )
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
     # Keep the public response independent of the upstream speech vendor. Provider
     # diagnostics remain in sanitized server logs, while the browser receives only
     # the transcript, suggestions, and data needed for its workflow.
@@ -3752,6 +3782,7 @@ async def transcribe_audio(
         "redacted_types": scrubbed.redacted_types,
         "extracted_facts": extracted_facts,
         "detected_language_code": str(payload.get("detected_language_code") or "")[:15],
+        "transcription_attestation": attestation,
         "note": "Your words are ready. Review the transcript and suggested details before saving.",
     }
 
@@ -3851,10 +3882,16 @@ def prepare_voice_case_confirmation(request: VoiceConfirmationPrepareRequest, ht
         enforce_public_preview_rate_limit(
             http_request, "voice-confirmation", int(os.getenv("BOLKE_PUBLIC_PREVIEW_LIMIT_PER_MINUTE", "25"))
         )
-    return voice_case_confirmation_service.prepare(
-        request.transcript,
-        owner_id=_voice_confirmation_owner(http_request),
-    )
+    owner_id = _voice_confirmation_owner(http_request)
+    try:
+        attestation_valid = voice_case_confirmation_service.verify_transcription_attestation(
+            request.transcription_attestation, request.transcript, owner_id=owner_id, consume=False
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
+    if not attestation_valid:
+        raise HTTPException(status_code=409, detail="The voice transcript could not be verified. Record it again or continue by typing.")
+    return voice_case_confirmation_service.prepare(request.transcript, owner_id=owner_id)
 
 
 @app.post("/api/voice/confirmation/respond")
@@ -3940,18 +3977,41 @@ def list_cases():
 @app.post("/api/cases", status_code=201)
 def create_case(request: CaseCreate, http_request: Request):
     validate_payment_date(request.payment_date)
-    if request.voice_input and voice_case_confirmation_service.requires_confirmation(request.description):
-        accepted = voice_case_confirmation_service.verify_and_consume(
-            request.voice_confirmation_token,
-            request.description,
-            owner_id=_voice_confirmation_owner(http_request),
-            form_amount=request.amount,
-        )
-        if not accepted:
+    if request.voice_input:
+        voice_owner = _voice_confirmation_owner(http_request)
+        try:
+            provenance_valid = voice_case_confirmation_service.verify_transcription_attestation(
+                request.voice_transcription_attestation, request.description,
+                owner_id=voice_owner, consume=False,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
+        if not provenance_valid:
             raise HTTPException(
                 status_code=409,
-                detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
+                detail="The voice transcript proof is missing, expired or does not match this story. Record it again or edit the story and continue as typed input.",
             )
+        if voice_case_confirmation_service.requires_confirmation(request.description):
+            accepted = voice_case_confirmation_service.verify_and_consume(
+                request.voice_confirmation_token,
+                request.description,
+                owner_id=voice_owner,
+                form_amount=request.amount,
+            )
+            if not accepted:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
+                )
+        try:
+            provenance_consumed = voice_case_confirmation_service.verify_transcription_attestation(
+                request.voice_transcription_attestation, request.description,
+                owner_id=voice_owner, consume=True,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
+        if not provenance_consumed:
+            raise HTTPException(status_code=409, detail="This voice transcript proof has already been used. Record it again before saving another voice case.")
     if request.language_code not in LANGUAGES:
         raise HTTPException(status_code=400, detail="Choose a supported language code.")
     case_id = safe_case_id()
