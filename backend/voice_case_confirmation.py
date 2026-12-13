@@ -106,10 +106,10 @@ class VoiceCaseConfirmationService:
         # Remove labelled authentication secrets before amount extraction. Otherwise
         # nearby words such as "order" can make a digit-only OTP look like money.
         amount_safe_text = re.sub(
-            r"(?i)\\b(otp|one[- ]time password|upi[ -]?pin|payment pin|pin|cvv|cvc|"
-            r"security code|password|phone number|mobile number|account number)\\b"
+            r"(?i)\b(otp|one[- ]time password|upi[ -]?pin|payment pin|pin|cvv|cvc|"
+            r"security code|password|phone number|mobile number|account number)\b"
             r"[^0-9]{0,16}[0-9][0-9 -]{2,30}[0-9]",
-            r"\\1 [REDACTED]",
+            r"\1 [REDACTED]",
             text,
         )
         facts = extract_case_facts(amount_safe_text)
