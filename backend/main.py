@@ -3556,7 +3556,10 @@ def health() -> dict:
         database_ready = True
     except sqlite3.Error:
         database_ready = False
-    voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip())
+    test_stt_adapter_ready = (
+        DEPLOYMENT_ENV == "test" and bool(os.getenv("BOLKE_TEST_STT_TRANSCRIPT", "").strip())
+    )
+    voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip()) or test_stt_adapter_ready
     voice_confirmation_storage_ready = voice_case_confirmation_service.storage_ready()
     voice_input_ready = voice_provider_ready and voice_confirmation_storage_ready
     return {
