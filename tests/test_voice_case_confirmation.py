@@ -190,6 +190,19 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("voice transcript proof", response.json()["detail"])
 
+    def test_voice_transcript_cannot_bypass_readback_by_omitting_client_flag(self):
+        token, _ = self._prepare_and_confirm()
+        payload = self._case_payload(token=token, voice=False, attestation="")
+        saved = self.client.post("/api/cases", json=payload)
+        self.assertEqual(saved.status_code, 201, saved.text)
+
+    def test_voice_transcript_without_readback_cannot_be_mislabeled_as_typed(self):
+        self.current_attestation = self._attestation()
+        payload = self._case_payload(voice=False, attestation="")
+        response = self.client.post("/api/cases", json=payload)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Confirm the amount", response.json()["detail"])
+
     def test_prepare_requires_server_transcription_proof(self):
         response = self.client.post(
             "/api/voice/confirmation/prepare",
