@@ -831,6 +831,7 @@ class VoiceConfirmationRespondRequest(BaseModel):
 
 class VoiceConfirmationDiscardRequest(BaseModel):
     transcription_attestation: str = Field(min_length=32, max_length=200)
+    edited_transcript: str = Field(min_length=8, max_length=5000)
 
 
 class SharedIntakeAttachRequest(BaseModel):
@@ -3980,6 +3981,7 @@ def discard_voice_transcription_attestation(
         discarded = voice_case_confirmation_service.revoke_transcription_attestation(
             request.transcription_attestation,
             owner_id=_voice_confirmation_owner(http_request),
+            edited_transcript=request.edited_transcript,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
