@@ -88,10 +88,10 @@ This is a command pattern for a reviewed operator script, not an active workflow
     (cd "$WORK" && tar -czf - evidence evidence.SHA256SUMS) |
       age -r "$BACKUP_AGE_RECIPIENT" > "$WORK/evidence.tar.gz.age"
 
-    sha256sum "$WORK/database.dump.age" "$WORK/evidence.tar.gz.age" > "$WORK/SHA256SUMS"
+    (cd "$WORK" && sha256sum database.dump.age evidence.tar.gz.age > SHA256SUMS)
 
     # Use one stable prefix for the entire database/evidence backup set.
-    PREFIX="shopvoice-staging/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID:-manual}"
+    PREFIX="shopvoice-staging/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID:-manual}-${RANDOM}"
 
     # Upload encrypted files only; read each object back and compare its bytes.
     for FILE in "$WORK/database.dump.age" "$WORK/evidence.tar.gz.age" "$WORK/SHA256SUMS"; do
