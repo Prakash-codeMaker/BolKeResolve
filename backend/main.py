@@ -314,7 +314,10 @@ TTS_DEFAULT_VOICE = {language: voices[0] for language, voices in TTS_VOICES_BY_L
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    # Keep sub-second ordering for events written in rapid succession. PostgreSQL
+    # has no implicit rowid, so created_at precision must not collapse adjacent
+    # consent, confirmation and evidence events into a random-ID tie.
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="microseconds")
 
 
 def validate_payment_date(value: str) -> None:
