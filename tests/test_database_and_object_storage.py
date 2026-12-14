@@ -89,10 +89,12 @@ class EvidenceStorageTests(unittest.TestCase):
         self.assertFalse(store.exists("case-1.png"))
 
     def test_object_key_path_traversal_is_rejected(self):
-        store = EvidenceStorage("/unused")
-        for key in ("../secret", "/absolute", "nested/file", ""):
-            with self.subTest(key=key):
-                with self.assertRaises(ValueError): store.save(key, b"unsafe")
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EvidenceStorage(Path(tmp) / "evidence")
+            for key in ("../secret", "/absolute", "nested/file", ""):
+                with self.subTest(key=key):
+                    with self.assertRaises(ValueError):
+                        store.save(key, b"unsafe")
 
     def test_s3_mode_requires_separate_credentials(self):
         keys = ("BOLKE_S3_ENDPOINT_URL", "BOLKE_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
