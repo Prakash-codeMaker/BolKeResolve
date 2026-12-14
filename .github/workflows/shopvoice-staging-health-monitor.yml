@@ -1,4 +1,4 @@
-name: ShopVoice staging six-hour health monitor
+name: ShopVoice staging read-only health check (push/manual)
 
 on:
   push:

@@ -1,9 +1,24 @@
-const baseUrl = (process.env.STAGING_URL || "").replace(/\/$/, "");
-const allowedHost = "bolkeresolve-shopvoice-staging.onrender.com";
+const expectedOrigin = "https://bolkeresolve-shopvoice-staging.onrender.com";
+let targetUrl;
 
-if (!baseUrl.startsWith("https://") || !baseUrl.includes(allowedHost)) {
-  throw new Error("Health monitor is locked to the HTTPS ShopVoice staging hostname.");
+try {
+  targetUrl = new URL(process.env.STAGING_URL || "");
+} catch {
+  throw new Error("STAGING_URL must be the exact HTTPS ShopVoice staging origin.");
 }
+
+if (
+  targetUrl.origin !== expectedOrigin ||
+  targetUrl.pathname !== "/" ||
+  targetUrl.search ||
+  targetUrl.hash ||
+  targetUrl.username ||
+  targetUrl.password
+) {
+  throw new Error("Health monitor is locked to the exact HTTPS ShopVoice staging origin.");
+}
+
+const baseUrl = targetUrl.origin;
 
 async function get(path) {
   const response = await fetch(baseUrl + path, {
