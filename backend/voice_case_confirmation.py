@@ -388,18 +388,32 @@ class VoiceCaseConfirmationService:
                 con.execute("DELETE FROM voice_transcription_attestations WHERE token_hash=?", (token_hash,))
             return True
 
-    def revoke_transcription_attestation(self, token: str, *, owner_id: str) -> bool:
-        """Revoke an unused ASR proof when a user edits or abandons its transcript."""
+    def revoke_transcription_attestation(
+        self, token: str, *, owner_id: str, edited_transcript: str,
+    ) -> bool:
+        """Revoke an unused ASR proof only when the user supplies changed text."""
         if not token:
+            return False
+        edited = (edited_transcript or "").strip()
+        if len(edited) < 8:
             return False
         token_hash = self._token_hash(token)
         owner_hash = self._owner_hash(owner_id)
         with self._lock, self._transaction() as con:
             row = con.execute(
-                "SELECT owner_hash FROM voice_transcription_attestations WHERE token_hash=?",
+                "SELECT owner_hash, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?",
                 (token_hash,),
             ).fetchone()
             if not row or not hmac.compare_digest(str(row["owner_hash"]), owner_hash):
+                return False
+            payload = self._open(row["payload_ciphertext"])
+            if payload.get("owner_id") != owner_id:
+                return False
+            # A client cannot discard provenance while submitting the unchanged
+            # machine transcript. Any edit is an explicit user correction.
+            if hmac.compare_digest(
+                str(payload.get("transcript_digest", "")), self._digest(edited)
+            ):
                 return False
             con.execute(
                 "DELETE FROM voice_transcription_attestations WHERE token_hash=?",
