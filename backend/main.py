@@ -3137,15 +3137,12 @@ async def receive_inbound_case_email(request: Request):
         already = con.execute("SELECT inbound_id FROM inbound_email_messages WHERE provider_message_id=?", (provider_id,)).fetchone()
         if already:
             return {"ok": True, "accepted": True, "duplicate": True}
-        try:
-            con.execute(
-                "INSERT INTO inbound_email_messages (inbound_id, case_id, provider_message_id, sender_domain, subject_ciphertext, body_ciphertext, received_at, status, attachments_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, ?)",
-                (inbound_id, case_id, provider_id, sender_domain, fernet.encrypt(subject.encode("utf-8")).decode("ascii"), fernet.encrypt(body.encode("utf-8")).decode("ascii"), stamp, json.dumps(safe_attachments, ensure_ascii=False), stamp),
-            )
-        except Exception as exc:
-            if is_integrity_error(exc):
-                return {"ok": True, "accepted": True, "duplicate": True}
-            raise
+        inserted = con.execute(
+            "INSERT INTO inbound_email_messages (inbound_id, case_id, provider_message_id, sender_domain, subject_ciphertext, body_ciphertext, received_at, status, attachments_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, ?) ON CONFLICT(provider_message_id) DO NOTHING",
+            (inbound_id, case_id, provider_id, sender_domain, fernet.encrypt(subject.encode("utf-8")).decode("ascii"), fernet.encrypt(body.encode("utf-8")).decode("ascii"), stamp, json.dumps(safe_attachments, ensure_ascii=False), stamp),
+        )
+        if inserted.rowcount == 0:
+            return {"ok": True, "accepted": True, "duplicate": True}
         con.execute("UPDATE case_inboxes SET last_received_at=?, updated_at=? WHERE case_id=?", (stamp, stamp, case_id))
         con.execute("UPDATE cases SET updated_at=?, status=? WHERE case_id=?", (stamp, "Reply awaiting review", case_id))
         record_case_event(
