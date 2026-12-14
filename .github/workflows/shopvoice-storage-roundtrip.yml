@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/shopvoice-storage-roundtrip.yml"
       - "scripts/staging_storage_roundtrip.mjs"
+      - "scripts/staging_tenant_isolation.mjs"
   workflow_dispatch:
 
 permissions:
@@ -30,4 +31,6 @@ jobs:
       - name: Verify isolated staging evidence storage end to end
         env:
           STAGING_URL: https://bolkeresolve-shopvoice-staging.onrender.com
-        run: node scripts/staging_storage_roundtrip.mjs
+        run: |
+          node scripts/staging_storage_roundtrip.mjs
+          node scripts/staging_tenant_isolation.mjs
