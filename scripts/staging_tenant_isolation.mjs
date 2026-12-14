@@ -40,7 +40,7 @@ async function register(label) {
   const result = await request("/api/auth/register", {
     method: "POST",
     json: { email, password },
-    originHeader: null,
+    originHeader: "same",
   });
   assert(result.response.status === 201, `Account ${label} registration failed: HTTP ${result.response.status}.`);
   assert(result.data?.verification_required === false, "Staging unexpectedly requires email verification.");
