@@ -12,6 +12,21 @@ The staging project currently has six hours of Neon point-in-time history. No pa
 
 ## Required destination controls
 
+## Preferred provider: Backblaze B2
+
+Firecrawl checked the official Backblaze B2 pricing, S3 API, app-key and sign-up pages on 2026-12-14. B2 is the preferred first destination for this project because its signup page explicitly says **no credit card required**, and the pricing page states the first **10 GB of storage is always free**.
+
+- Current published starting rate above the free allowance: **$6.95/TB/month**.
+- Egress is free up to **3× the average monthly stored data**; excess egress is billed at the published rate. This makes occasional restores inexpensive while keeping the first 10 GB free.
+- Backblaze advertises free transactions and no minimum file size or storage-duration fees.
+- B2 supports the S3-compatible API used by the existing backup command pattern. The endpoint is region-specific, in the form `https://s3.<region>.backblazeb2.com`; copy the exact endpoint and region code shown for the chosen bucket.
+- Create a standard application key scoped to the backup bucket and the `shopvoice-staging/` file prefix. Use separate **Write Only** and **Read Only** keys for upload and read-back verification. Do not use the account master key. Backblaze shows an application key secret only once; store it directly in the protected GitHub Environment.
+- Select an available bucket region outside the current Neon AWS Singapore region. This staging-only backup contains synthetic data; do not use it for customer/production data until data-location and privacy approvals have been completed.
+
+Cloudflare R2 is a technically sound alternative with a 10 GB-month free Standard allowance and no egress charges, but its official setup guide requires an R2 subscription checkout before an API token can be created. B2 is the simpler first choice under the no-credit-card/no-surprise-charge constraint. Revisit R2 only if B2's available regions or access requirements are unsuitable.
+
+Official links: [B2 pricing](https://www.backblaze.com/cloud-storage/pricing), [S3-compatible API](https://www.backblaze.com/docs/cloud-storage-s3-compatible-api), [scoped app keys](https://www.backblaze.com/docs/cloud-storage-create-and-manage-app-keys), [AWS CLI integration](https://www.backblaze.com/docs/cloud-storage-use-the-aws-cli-with-backblaze-b2), and [free signup](https://www.backblaze.com/sign-up/cloud-storage?referrer=pricing).
+
 Before enabling automation, select a private S3-compatible bucket that is:
 
 - In a different provider/account from the Neon project and preferably in a different region.
@@ -38,8 +53,12 @@ After the destination is approved, create a protected GitHub Environment named s
 | BACKUP_S3_ENDPOINT_URL | Endpoint of the separately approved backup provider |
 | BACKUP_S3_REGION | Destination region |
 | BACKUP_S3_BUCKET | Dedicated private off-site backup bucket |
-| BACKUP_S3_ACCESS_KEY_ID | Destination credential, restricted to this bucket's write/read-back operations |
-| BACKUP_S3_SECRET_ACCESS_KEY | Secret half of the destination credential |
+| BACKUP_S3_WRITE_KEY_ID | B2 application key ID scoped to the destination bucket and `shopvoice-staging/` prefix with **Write Only** access |
+| BACKUP_S3_WRITE_APP_KEY | B2 application key secret; shown once when created |
+| BACKUP_S3_READ_KEY_ID | Separate B2 application key ID with **Read Only** access to the same bucket/prefix |
+| BACKUP_S3_READ_APP_KEY | Secret half of the read-only verification key |
+| BACKUP_S3_REGION | Exact B2 region code for the bucket |
+| BACKUP_S3_ENDPOINT_URL | Exact region-specific endpoint, `https://s3.<region>.backblazeb2.com` |
 
 Store BACKUP_AGE_RECIPIENT as a non-secret Actions variable. It is the public age recipient used to encrypt archives. Keep the corresponding private identity out of GitHub Actions; restore should require a separate operator-controlled decryption step.
 
@@ -97,13 +116,13 @@ This is a command pattern for a reviewed operator script, not an active workflow
     for FILE in "$WORK/database.dump.age" "$WORK/evidence.tar.gz.age" "$WORK/SHA256SUMS"; do
       NAME="$(basename "$FILE")"
       KEY="$PREFIX/$NAME"
-      env AWS_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
-        AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
+      env AWS_ACCESS_KEY_ID="$BACKUP_S3_WRITE_KEY_ID" \
+        AWS_SECRET_ACCESS_KEY="$BACKUP_S3_WRITE_APP_KEY" \
         AWS_REGION="$BACKUP_S3_REGION" AWS_EC2_METADATA_DISABLED=true \
         aws --endpoint-url "$BACKUP_S3_ENDPOINT_URL" s3 cp "$FILE" \
         "s3://$BACKUP_S3_BUCKET/$KEY" --only-show-errors
-      env AWS_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
-        AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
+      env AWS_ACCESS_KEY_ID="$BACKUP_S3_READ_KEY_ID" \
+        AWS_SECRET_ACCESS_KEY="$BACKUP_S3_READ_APP_KEY" \
         AWS_REGION="$BACKUP_S3_REGION" AWS_EC2_METADATA_DISABLED=true \
         aws --endpoint-url "$BACKUP_S3_ENDPOINT_URL" s3 cp \
         "s3://$BACKUP_S3_BUCKET/$KEY" "$WORK/readback-$NAME" --only-show-errors
@@ -138,8 +157,8 @@ The job is not production-ready until both the database and object-store restore
 
 ## Pre-enable checklist
 
-- [ ] Separate provider/account and region selected; budget and retention approved.
-- [ ] Private bucket created with public access blocked, encryption, versioning, and retention controls.
+- [ ] Backblaze B2 region selected outside Neon Singapore; free 10 GB allowance confirmed; budget and retention approved.
+- [ ] Backblaze B2 account created (signup states no credit card is required) and a private bucket created with encryption, versioning, and retention controls.
 - [ ] Separate Neon backup key created with read/list only; destination key restricted to the dedicated bucket.
 - [ ] Age recipient and offline private identity generated and securely escrowed.
 - [ ] Protected GitHub Environment and secrets configured; reviewer gate enabled.
