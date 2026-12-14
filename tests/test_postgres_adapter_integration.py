@@ -86,6 +86,7 @@ print("Application schema and atomic voice proof persistence passed on PostgreSQ
             con.execute("INSERT INTO parent_rows (parent_id, label) VALUES (?, ?)", ("p-1", "parent"))
             con.execute("INSERT OR IGNORE INTO child_rows (child_id, parent_id, label) VALUES (?, ?, ?)", ("c-1", "p-1", "first"))
             con.execute("INSERT OR IGNORE INTO child_rows (child_id, parent_id, label) VALUES (?, ?, ?)", ("c-1", "p-1", "duplicate"))
+            con.commit()
             row = con.execute("SELECT child_id, label FROM child_rows WHERE child_id=?", ("c-1",)).fetchone()
             self.assertEqual(row["label"], "first")
             self.assertEqual(row[0], "c-1")
