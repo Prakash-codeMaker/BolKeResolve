@@ -21,6 +21,15 @@ class VoiceTranscriptionApiTests(unittest.TestCase):
         self.client = TestClient(app, headers={"user-agent": "stt-contract-test"})
         self.client.cookies.set("bolke_voice_guest", GUEST_COOKIE)
 
+    def test_health_mode_identifies_staging_not_production(self):
+        with (
+            patch("backend.main.DEPLOYMENT_ENV", "staging"),
+            patch("backend.main.AUTH_REQUIRED", True),
+        ):
+            response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["mode"], "staging-auth-protected")
+
     def _owner_id(self):
         scope = {
             "type": "http", "http_version": "1.1", "method": "POST", "scheme": "http",
