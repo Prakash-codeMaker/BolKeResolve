@@ -1,0 +1,153 @@
+name: ShopVoice staging post-deploy smoke checks
+
+on:
+  push:
+    branches:
+      - shopvoice-commerce-synthetic-20261213
+    paths:
+      - ".github/workflows/shopvoice-staging-smoke.yml"
+      - ".github/workflows/shopvoice-confirmation-gate.yml"
+      - "backend/main.py"
+      - "backend/voice_case_confirmation.py"
+      - "tests/test_voice_case_confirmation.py"
+      - "tests/test_voice_confirmation_persistence.py"
+      - "tests/test_voice_intake_browser.py"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: shopvoice-staging-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  staging-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Wait for the matching confirmation CI run to pass
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const expectedSha = context.sha;
+            const deadline = Date.now() + 25 * 60 * 1000;
+            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+            let lastStatus = "not found";
+
+            while (Date.now() < deadline) {
+              const response = await github.rest.actions.listWorkflowRuns({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: 452495947,
+                head_sha: expectedSha,
+                event: "push",
+                per_page: 10,
+              });
+              const run = response.data.workflow_runs.find(item =>
+                item.head_sha === expectedSha && item.event === "push"
+              );
+
+              if (run) {
+                lastStatus = `${run.status}/${run.conclusion || "pending"}`;
+                core.info(`Confirmation CI for ${expectedSha}: ${lastStatus}`);
+                if (run.status === "completed") {
+                  if (run.conclusion !== "success") {
+                    core.setFailed(`Confirmation CI did not pass: ${lastStatus}`);
+                    return;
+                  }
+                  core.info("Matching confirmation CI passed.");
+                  return;
+                }
+              } else {
+                core.info("Waiting for the matching confirmation CI run to appear.");
+              }
+              await sleep(15000);
+            }
+
+            core.setFailed(`Timed out waiting for confirmation CI. Last status: ${lastStatus}`);
+
+      - name: Wait for this exact commit to be live on staging and verify safeguards
+        uses: actions/github-script@v7
+        env:
+          STAGING_URL: https://bolkeresolve-shopvoice-staging.onrender.com
+        with:
+          script: |
+            const baseUrl = process.env.STAGING_URL.replace(/\\/$/, "");
+            const expectedSha = context.sha;
+            const deadline = Date.now() + 12 * 60 * 1000;
+            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+            let lastObservation = "no response";
+
+            while (Date.now() < deadline) {
+              try {
+                const response = await fetch(`${baseUrl}/api/health`, {
+                  headers: { "cache-control": "no-cache" },
+                  signal: AbortSignal.timeout(10000),
+                });
+                if (!response.ok) {
+                  lastObservation = `health HTTP ${response.status}`;
+                } else {
+                  const health = await response.json();
+                  lastObservation = `revision=${health.deployment_revision || "missing"}, mode=${health.mode || "missing"}`;
+
+                  if (health.deployment_revision !== expectedSha) {
+                    core.info(`Waiting for new commit. ${lastObservation}`);
+                  } else {
+                    const required = [
+                      ["database_ready", health.database_ready === true],
+                      ["voice_confirmation_storage_ready", health.voice_confirmation_storage_ready === true],
+                      ["authentication_required", health.authentication_required === true],
+                      ["accounts_enabled", health.accounts_enabled === true],
+                      ["mode", health.mode === "staging-auth-protected"],
+                      ["voice_access_allowed", health.voice_access_allowed === false],
+                      ["voice_input_configured", health.voice_input_configured === false],
+                    ];
+                    const failures = required.filter(([, ok]) => !ok).map(([name]) => name);
+                    if (failures.length) {
+                      core.setFailed(`Staging health safeguards failed: ${failures.join(", ")}. ${lastObservation}`);
+                      return;
+                    }
+
+                    const home = await fetch(baseUrl + "/", { signal: AbortSignal.timeout(10000) });
+                    if (home.status !== 200) {
+                      core.setFailed(`Staging homepage returned HTTP ${home.status} after the new revision became live.`);
+                      return;
+                    }
+
+                    const cases = await fetch(baseUrl + "/api/cases", {
+                      headers: { "cache-control": "no-cache" },
+                      signal: AbortSignal.timeout(10000),
+                    });
+                    if (cases.status !== 401) {
+                      core.setFailed(`Unauthenticated /api/cases should return 401, got ${cases.status}.`);
+                      return;
+                    }
+
+                    const configResponse = await fetch(baseUrl + "/api/config", {
+                      headers: { "cache-control": "no-cache" },
+                      signal: AbortSignal.timeout(10000),
+                    });
+                    if (!configResponse.ok) {
+                      core.setFailed(`Staging /api/config returned HTTP ${configResponse.status}.`);
+                      return;
+                    }
+                    const config = await configResponse.json();
+                    if (config.guided_voice_enabled !== false) {
+                      core.setFailed("Unauthenticated guided voice should remain disabled on staging.");
+                      return;
+                    }
+
+                    core.info(`Staging smoke checks passed for ${expectedSha}.`);
+                    core.info("Database and encrypted confirmation storage are ready; auth gate is active; unauthenticated case and voice access remain blocked.");
+                    return;
+                  }
+                }
+              } catch (error) {
+                lastObservation = error?.message || String(error);
+                core.info(`Staging is not ready yet: ${lastObservation}`);
+              }
+              await sleep(15000);
+            }
+
+            core.setFailed(`Timed out waiting for commit ${expectedSha} to become healthy on staging. Last observation: ${lastObservation}`);
