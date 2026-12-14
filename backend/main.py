@@ -48,6 +48,7 @@ from backend.evidence_review import extract_evidence_text, EvidenceExtractionErr
 from backend.commitments import extract_commitment_candidate, evaluate_commitment, source_hash as commitment_source_hash, VERSION as COMMITMENTS_VERSION
 from backend.security import scrub_sensitive_text
 from backend.voice_case_confirmation import voice_case_confirmation_service
+from backend.database import connect_database, is_integrity_error
 from backend import agent_assist
 from backend.adaptive_workflow import build_adaptive_workflow, extract_workflow_facts
 from backend.reconciliation import parse_reconciliation_csv, MAX_CSV_BYTES
@@ -309,11 +310,11 @@ def validate_payment_date(value: str) -> None:
 
 @contextmanager
 def get_db():
-    con = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA busy_timeout = 10000")
-    con.execute("PRAGMA foreign_keys = ON")
-    con.execute("PRAGMA synchronous = NORMAL")
+    con = connect_database(DB_PATH, timeout=10)
+    if not getattr(con, "is_postgres", False):
+        con.execute("PRAGMA busy_timeout = 10000")
+        con.execute("PRAGMA foreign_keys = ON")
+        con.execute("PRAGMA synchronous = NORMAL")
     try:
         yield con
         con.commit()
@@ -324,10 +325,15 @@ def get_db():
         con.close()
 
 
+# Voice confirmation state now shares the same transaction-capable database layer.
+voice_case_confirmation_service.set_connection_factory(get_db)
+
+
 def init_db() -> None:
     with get_db() as con:
-        # WAL supports concurrent local readers/writers better than SQLite's default journal.
-        con.execute("PRAGMA journal_mode = WAL")
+        # WAL applies only to local SQLite. PostgreSQL provides its own MVCC concurrency.
+        if not getattr(con, "is_postgres", False):
+            con.execute("PRAGMA journal_mode = WAL")
         con.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -1557,14 +1563,14 @@ def current_conversation_turn_texts(con: sqlite3.Connection, case_id: str) -> li
     """Return the latest version of each structured user turn, falling back to the legacy timeline."""
     rows = con.execute(
         "SELECT turn_id, text, supersedes_turn_id FROM conversation_turns "
-        "WHERE case_id=? AND speaker='user' ORDER BY created_at ASC, rowid ASC",
+        "WHERE case_id=? AND speaker='user' ORDER BY created_at ASC, turn_id ASC",
         (case_id,),
     ).fetchall()
     if rows:
         superseded_ids = {str(row["supersedes_turn_id"]) for row in rows if row["supersedes_turn_id"]}
         return [str(row["text"] or "") for row in rows if row["turn_id"] not in superseded_ids and str(row["text"] or "").strip()]
     legacy_rows = con.execute(
-        "SELECT message FROM timeline WHERE case_id=? AND event_type='live_room_user_turn' ORDER BY created_at ASC, rowid ASC",
+        "SELECT message FROM timeline WHERE case_id=? AND event_type='live_room_user_turn' ORDER BY created_at ASC, event_id ASC",
         (case_id,),
     ).fetchall()
     return [re.sub(r"^User said:\s*", "", str(item["message"] or "")) for item in legacy_rows]
@@ -1674,7 +1680,7 @@ def case_bundle(con: sqlite3.Connection, case_id: str) -> dict:
             evidence_item["derivatives"].append(derivative)
     case["conversation_turns"] = []
     for turn_row in con.execute(
-        "SELECT turn_id, speaker, text, language_code, input_source, transcript_confidence, source_evidence_id, session_id, user_confirmed, supersedes_turn_id, created_at FROM conversation_turns WHERE case_id=? ORDER BY created_at ASC, rowid ASC",
+        "SELECT turn_id, speaker, text, language_code, input_source, transcript_confidence, source_evidence_id, session_id, user_confirmed, supersedes_turn_id, created_at FROM conversation_turns WHERE case_id=? ORDER BY created_at ASC, turn_id ASC",
         (case_id,),
     ).fetchall():
         turn = dict(turn_row)
@@ -1721,7 +1727,7 @@ def case_bundle(con: sqlite3.Connection, case_id: str) -> dict:
     case["timeline"] = [
         dict(r)
         for r in con.execute(
-            "SELECT event_id, event_type, message, created_at, actor, channel, source, metadata_json FROM timeline WHERE case_id = ? ORDER BY created_at DESC, rowid DESC",
+            "SELECT event_id, event_type, message, created_at, actor, channel, source, metadata_json FROM timeline WHERE case_id = ? ORDER BY created_at DESC, event_id DESC",
             (case_id,),
         ).fetchall()
     ]
@@ -1777,7 +1783,7 @@ def case_bundle(con: sqlite3.Connection, case_id: str) -> dict:
         commitment = dict(commitment_row)
         commitment["source_authenticity_verified"] = bool(commitment.get("source_authenticity_verified"))
         event_rows = con.execute(
-            "SELECT event_id, commitment_id, case_id, event_type, source_type, evidence_id, source_excerpt_redacted, relation, evidence_status, event_date_claimed, event_date_confirmed, details_json, created_at, reviewed_by_user_at FROM commitment_events WHERE case_id=? AND commitment_id=? ORDER BY created_at ASC, rowid ASC",
+            "SELECT event_id, commitment_id, case_id, event_type, source_type, evidence_id, source_excerpt_redacted, relation, evidence_status, event_date_claimed, event_date_confirmed, details_json, created_at, reviewed_by_user_at FROM commitment_events WHERE case_id=? AND commitment_id=? ORDER BY created_at ASC, turn_id ASC",
             (case_id, commitment["commitment_id"]),
         ).fetchall()
         commitment["events"] = []
@@ -2026,8 +2032,10 @@ def register_account(request: Request, payload: AuthRegisterRequest, response: R
             else:
                 session_token = new_session(con, user_id)
             record_audit_event(con, "account_registered", user_id=user_id, target_type="account", target_id=user_id, metadata={"email_verification_required": EMAIL_VERIFICATION_REQUIRED})
-    except sqlite3.IntegrityError:
-        raise HTTPException(status_code=409, detail="An account with that email already exists. Sign in instead.")
+    except Exception as exc:
+        if is_integrity_error(exc):
+            raise HTTPException(status_code=409, detail="An account with that email already exists. Sign in instead.") from exc
+        raise
     if EMAIL_VERIFICATION_REQUIRED:
         try:
             send_auth_action_email(email, token, "email_verification")
@@ -3115,8 +3123,10 @@ async def receive_inbound_case_email(request: Request):
                 "INSERT INTO inbound_email_messages (inbound_id, case_id, provider_message_id, sender_domain, subject_ciphertext, body_ciphertext, received_at, status, attachments_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_review', ?, ?)",
                 (inbound_id, case_id, provider_id, sender_domain, fernet.encrypt(subject.encode("utf-8")).decode("ascii"), fernet.encrypt(body.encode("utf-8")).decode("ascii"), stamp, json.dumps(safe_attachments, ensure_ascii=False), stamp),
             )
-        except sqlite3.IntegrityError:
-            return {"ok": True, "accepted": True, "duplicate": True}
+        except Exception as exc:
+            if is_integrity_error(exc):
+                return {"ok": True, "accepted": True, "duplicate": True}
+            raise
         con.execute("UPDATE case_inboxes SET last_received_at=?, updated_at=? WHERE case_id=?", (stamp, stamp, case_id))
         con.execute("UPDATE cases SET updated_at=?, status=? WHERE case_id=?", (stamp, "Reply awaiting review", case_id))
         record_case_event(
@@ -3565,7 +3575,7 @@ def health(request: Request) -> dict:
         with get_db() as con:
             con.execute("SELECT 1").fetchone()
         database_ready = True
-    except sqlite3.Error:
+    except Exception:
         database_ready = False
     test_stt_adapter_ready = (
         DEPLOYMENT_ENV == "test" and bool(os.getenv("BOLKE_TEST_STT_TRANSCRIPT", "").strip())
@@ -4663,7 +4673,7 @@ def update_case_followup(case_id: str, request: FollowupUpdate):
 
 def _live_room_ai_consent(con: sqlite3.Connection, case_id: str) -> bool:
     row = con.execute(
-        "SELECT metadata_json FROM timeline WHERE case_id=? AND event_type='live_room_ai_consent' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        "SELECT metadata_json FROM timeline WHERE case_id=? AND event_type='live_room_ai_consent' ORDER BY created_at DESC, event_id DESC LIMIT 1",
         (case_id,),
     ).fetchone()
     if not row:
@@ -4677,7 +4687,7 @@ def _live_room_ai_consent(con: sqlite3.Connection, case_id: str) -> bool:
 
 def _live_room_case_interpretation_consent(con: sqlite3.Connection, case_id: str) -> bool:
     row = con.execute(
-        "SELECT metadata_json FROM timeline WHERE case_id=? AND event_type='live_room_case_ai_consent' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        "SELECT metadata_json FROM timeline WHERE case_id=? AND event_type='live_room_case_ai_consent' ORDER BY created_at DESC, event_id DESC LIMIT 1",
         (case_id,),
     ).fetchone()
     if not row:
@@ -4692,7 +4702,7 @@ def _live_room_case_interpretation_consent(con: sqlite3.Connection, case_id: str
 def _confirmed_live_evidence_context(con: sqlite3.Connection, case_id: str) -> str:
     """Only user-confirmed visual observations may influence resolution routing."""
     rows = con.execute(
-        "SELECT message, metadata_json FROM timeline WHERE case_id=? AND event_type='live_room_evidence_analysis_confirmed' ORDER BY created_at DESC, rowid DESC LIMIT 8",
+        "SELECT message, metadata_json FROM timeline WHERE case_id=? AND event_type='live_room_evidence_analysis_confirmed' ORDER BY created_at DESC, event_id DESC LIMIT 8",
         (case_id,),
     ).fetchall()
     parts: list[str] = []
@@ -5265,7 +5275,7 @@ async def analyze_live_room_evidence(case_id: str, evidence_id: str, request: Li
         if row["mime_type"] not in {"image/jpeg", "image/png", "image/webp"}:
             raise HTTPException(status_code=415, detail="Visual AI currently analyses JPG, PNG and WEBP images. PDFs remain available through local OCR review.")
         case_row = con.execute("SELECT description, merchant, amount, payment_date, payment_status, language_code FROM cases WHERE case_id=?", (normalized_id,)).fetchone()
-        user_turns = con.execute("SELECT message FROM timeline WHERE case_id=? AND event_type='live_room_user_turn' ORDER BY created_at DESC, rowid DESC LIMIT 4", (normalized_id,)).fetchall()
+        user_turns = con.execute("SELECT message FROM timeline WHERE case_id=? AND event_type='live_room_user_turn' ORDER BY created_at DESC, event_id DESC LIMIT 4", (normalized_id,)).fetchall()
         stored_name = Path(row["stored_name"]).name
         if stored_name != row["stored_name"] or stored_name in {"", ".", ".."}:
             raise HTTPException(status_code=400, detail="The evidence file reference is invalid.")
@@ -6461,7 +6471,7 @@ def download_case_evidence_bundle(
         require_case_access(con, normalized_id)
         case = case_bundle(con, normalized_id)
         rows = con.execute(
-            "SELECT evidence_id, original_name, stored_name, mime_type, size_bytes, created_at, capture_source, captured_at, session_id, sha256, scan_status FROM evidence WHERE case_id=? ORDER BY created_at, rowid",
+            "SELECT evidence_id, original_name, stored_name, mime_type, size_bytes, created_at, capture_source, captured_at, session_id, sha256, scan_status FROM evidence WHERE case_id=? ORDER BY created_at, evidence_id",
             (normalized_id,),
         ).fetchall()
         all_ids = {str(row["evidence_id"]) for row in rows}
