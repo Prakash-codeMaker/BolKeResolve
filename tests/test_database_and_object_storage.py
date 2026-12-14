@@ -55,6 +55,14 @@ class DatabaseCompatibilityTests(unittest.TestCase):
         self.assertIn("CREATE TABLE audit", ordered[1])
         self.assertIn("CREATE INDEX", ordered[2])
 
+    def test_sql_script_split_respects_semicolons_inside_quoted_defaults(self):
+        statements = split_sql_script(
+            "CREATE TABLE notes (value TEXT DEFAULT 'one; two');"
+            "CREATE TABLE other (value TEXT);"
+        )
+        self.assertEqual(len(statements), 2)
+        self.assertIn("'one; two'", statements[0])
+
     def test_hybrid_row_supports_mapping_and_positional_access(self):
         row = HybridRow(("id", "name"), (7, "Prakash"))
         self.assertEqual(row["name"], "Prakash")
