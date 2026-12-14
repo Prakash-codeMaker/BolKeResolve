@@ -54,7 +54,7 @@ jobs:
         env:
           BOLKE_TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/bolkeresolve_test
         run: python -m unittest discover -s tests -p "test_postgres_adapter_integration.py" -v
-      - name: Test backend adapters and private object storage
+      - name: Test backend adapters, Neon endpoint mapping and private object storage
         run: python -m unittest discover -s tests -p "test_database_and_object_storage.py" -v
       - name: Test SQLite remains the safe default
         run: |
