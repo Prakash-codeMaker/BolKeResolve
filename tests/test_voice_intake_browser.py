@@ -97,6 +97,10 @@ class VoiceIntakeBrowserTests(unittest.TestCase):
             # Start from the public home page through its real issue-selection control.
             page.locator('[data-start-issue="Refund not received"]').first.click()
             page.locator("#recordButton").wait_for(state="visible")
+            page.wait_for_function(
+                "() => document.querySelector('#recordButton') && !document.querySelector('#recordButton').disabled",
+                timeout=12000,
+            )
 
             # Use an actual browser MediaStream from Chromium's fake audio device.
             page.locator("#recordButton").click()
