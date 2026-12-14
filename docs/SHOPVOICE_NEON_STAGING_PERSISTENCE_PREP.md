@@ -1,101 +1,111 @@
-# ShopVoice staging: Neon persistence preparation
+# ShopVoice staging: Neon persistence
 
-**Status:** persistence adapter implemented on an isolated branch; staging connection gated on CI  
-**Date:** 2026-12-14  
-**Preparation branch:** `shopvoice-neon-staging-prep`
+**Status:** connected and live on the isolated Render staging service  
+**Last verified:** 2026-12-14  
+**Staging branch:** `shopvoice-commerce-synthetic-20261213`  
+**Live deployment revision:** `0bb20972af62c13c3c16176564593641033f1d8e`
 
-## Isolated infrastructure created
+## Active staging infrastructure
 
-A separate Neon project has been provisioned for ShopVoice staging:
+### Neon
 
 - Project: `bolkeresolve-shopvoice-staging`
 - Project ID: `green-tooth-52557798`
-- Region: AWS Asia Pacific (Singapore), matching the Render staging service region
-- PostgreSQL: 17
 - Branch: `staging` (`br-blue-frost-biattcow`)
+- Region: AWS Asia Pacific (Singapore)
+- PostgreSQL: 17
 - Database: `bolkeresolve`
-- Private object-storage bucket: `bolkeresolve-evidence-staging`
+- Application database role: `bolke_staging`
+- Private evidence bucket: `bolkeresolve-evidence-staging`
 
-The database was verified with a PostgreSQL version/database/role query. The actual Neon database is still empty: the app schema was exercised against an isolated PostgreSQL 17 CI service, not written to this Neon project. The private storage bucket is created and has no application objects.
+The Render service is connected to the database using the dedicated `bolke_staging` role. A live Neon query confirmed the connected role and database. The application created 35 tables successfully. The live count check returned **0 users, 0 cases, and 0 evidence rows**. The private evidence bucket is also empty.
 
-The Neon organization is on the Free plan. The current published Free allowances include 100 CU-hours per project/month, 1 GB PostgreSQL storage per project, 5 GB Object Storage per project, and 5 GB public network transfer per project/month. Free computes scale to zero after five minutes idle. These are hard limits, not a production capacity guarantee.
+### Render
 
-## Application changes made on the preparation branch
+- Service: `bolkeresolve-shopvoice-staging`
+- Service ID: `srv-dcfm4qi9lscs739dg2lg`
+- URL: https://bolkeresolve-shopvoice-staging.onrender.com
+- Region: Singapore
+- Plan: Free
+- Latest deployment: `dep-dcfnhedg1s2s73bmfbl0` (live)
 
-SQLite remains the default. PostgreSQL and S3-compatible storage require explicit environment flags.
+The staging environment has `BOLKE_DATABASE_BACKEND=postgres` and `BOLKE_OBJECT_STORAGE_BACKEND=s3`. Database and storage credentials are stored as Render environment secrets; no secret value or connection string is committed to Git.
 
-### Database adapter
+The Neon storage credential is scoped only to `storage:read` and `storage:write`. The application uses Neon's documented `AWS_ENDPOINT_URL_S3`, branch endpoint, region, and path-style S3 configuration.
 
-- Added `backend/database.py` using psycopg 3.
-- Adds qmark-to-psycopg placeholder translation which skips literals and comments.
-- Provides a mapping/positional hybrid row for the existing query call sites.
-- Maps audited `INSERT OR IGNORE` statements to `ON CONFLICT DO NOTHING`.
-- Adapts `PRAGMA table_info` to PostgreSQL metadata.
-- Orders schema creation by foreign-key dependencies, translates SQLite `BLOB` to PostgreSQL `BYTEA`, and correctly splits SQL scripts containing semicolons inside quoted defaults.
-- Requires TLS for remote PostgreSQL; only loopback CI may use non-TLS.
-- Preserves SQLite integer-backed booleans by adapting bool parameters to integers.
+## Application changes
 
-Opt-in settings:
+### Database compatibility
 
-```ini
-BOLKE_DATABASE_BACKEND=postgres
-DATABASE_URL=<Neon PostgreSQL connection string>
-```
+- `backend/database.py` adds the opt-in psycopg 3 adapter; SQLite remains the local/test default.
+- Qmark parameters are translated outside quoted strings and comments.
+- The row wrapper supports named and positional access used by existing code.
+- SQLite `INSERT OR IGNORE`, `PRAGMA table_info`, `COLLATE NOCASE`, `BLOB`, and `BEGIN IMMEDIATE` usage is handled by the adapter.
+- Schema DDL is split without breaking semicolons inside quoted defaults and tables are created in foreign-key dependency order.
+- Remote PostgreSQL requires TLS; non-TLS is permitted only for loopback CI.
+- Boolean parameters are adapted to preserve the existing integer-backed schema semantics.
 
-### Shared voice confirmation transactions
+### Shared voice-confirmation transactions
 
-- `backend/main.py` routes its main database context through the adapter.
-- `backend/voice_case_confirmation.py` now shares that same connection factory when running inside the app.
-- PostgreSQL `FOR UPDATE` locks protect single-use transcription attestations and confirmation flows.
-- `scripts/send_whatsapp_reminders.py` uses the same database layer and takes a row lock for each reminder claim.
-- The create-case path's one-time proof consumption remains in the same transaction as case creation.
+- `backend/main.py` uses the common database connection factory.
+- `backend/voice_case_confirmation.py` now uses the same database transaction as the case-creation path.
+- PostgreSQL row locks protect single-use transcription attestations and confirmation flows.
+- The WhatsApp reminder worker uses the same DB layer and locks reminder claims.
+- Voice confirmation storage is ready on the live service, while live voice provider access remains disabled.
 
 ### Private evidence storage
 
-- Added `backend/object_storage.py`, with local disk remaining the default and a private S3-compatible backend available behind a flag.
-- Evidence uploads, case/account deletion, image analysis, evidence review, exports, previews and downloads now go through the storage abstraction.
-- Download authorization continues to run through the existing case-owner check.
-- Evidence download responses preserve byte-range support for browser media previews.
-- Neon’s documented `AWS_ENDPOINT_URL_S3` environment variable is supported, together with branch-scoped credentials.
+- `backend/object_storage.py` supports local disk by default and S3-compatible storage when explicitly enabled.
+- Evidence upload, deletion, image analysis, review, archive export, preview, and download paths now use the storage adapter.
+- Existing case-owner authorization remains in front of evidence downloads.
+- HTTP byte-range support is preserved for media previews; valid ranges return `206`, unsatisfiable ranges return `416`.
+- The bucket is private. No public-read bucket or public evidence URL is configured.
 
-Opt-in settings:
+## Verification
 
-```ini
-BOLKE_OBJECT_STORAGE_BACKEND=s3
-AWS_ENDPOINT_URL_S3=<Neon branch storage endpoint>
-BOLKE_S3_BUCKET=bolkeresolve-evidence-staging
-AWS_ACCESS_KEY_ID=<branch-scoped storage token id>
-AWS_SECRET_ACCESS_KEY=<branch-scoped storage secret>
-AWS_REGION=ap-southeast-1
-```
+### Passed
 
-A least-privilege Neon credential needs only `storage:read` and `storage:write` on the staging branch. Those credentials have **not** been issued or stored yet.
+- PostgreSQL 17 CI bootstrapped the full application schema.
+- PostgreSQL CI verified qmark translation, row access, conflict handling, schema ordering, metadata lookup, and rollback.
+- PostgreSQL CI created voice confirmation tables and exercised encrypted single-use transcription proof persistence through the shared connection.
+- Evidence adapter tests passed for local disk and S3-compatible behavior, including path-traversal rejection and Neon's endpoint-variable mapping.
+- SQLite remains the default when no backend flag is set.
+- The transactional confirmation gate passed on deployment revision `8b517692698e0b27fb925814e1d5b65e645f8998`.
+- The staging post-deploy smoke workflow passed on that revision, checking database readiness, encrypted confirmation storage, auth protection, and blocked anonymous case/voice access.
+- The latest live health response reports `ok=true`, `database_ready=true`, `voice_confirmation_storage_ready=true`, `mode=staging-auth-protected`, and `authentication_required=true`.
+- The live `/api/cases` endpoint returns HTTP `401` without a session.
+- The live `/api/config` reports `environment=staging` and `guided_voice_enabled=false`.
 
-## Validation status
+### Known test-suite limitation
 
-The PostgreSQL 17 CI integration test has successfully bootstrapped the full application schema, verified voice confirmation tables, and issued/consumed an encrypted one-time speech attestation in a shared PostgreSQL transaction. The database adapter and private object-storage unit tests have also passed.
+A full 424-test SQLite regression run still has three failures in the legacy suite: two Gnani request-format expectations and one demo-documentation phrase assertion. Those same three failures also appeared on the original staging-code baseline. They are not persistence adapter failures. Do not describe the entire repository suite as fully green until those baseline failures are resolved.
 
-A full legacy SQLite test suite exposed ten failures in an earlier run. One was a regression introduced by replacing `FileResponse`: byte-range evidence previews returned 200 instead of 206. That has been fixed, and a regression assertion now covers both valid ranges and unsatisfiable ranges. A new full-suite run is checking the fix.
+The live private bucket has been verified as available and empty. A real evidence upload/download has not yet been exercised against that bucket, so the live S3 data path should be treated as configured but not yet end-to-end validated with a stored case.
 
-The remaining failures observed in that earlier run were in untouched areas (completion-loop expectations, demo copy, Gnani request-format expectations, semantic reclassification, and visual evidence context). A separate baseline workflow is running against the original staging code to establish whether those failures already exist there. Do not describe the full suite as green until the latest run completes.
+## Staging safety
 
-## Current Render staging remains unchanged
+The deployed page shows a staging-only notice:
 
-Render service: `bolkeresolve-shopvoice-staging` (`srv-dcfm4qi9lscs739dg2lg`).
+> STAGING ENVIRONMENT — SYNTHETIC DATA ONLY.
 
-- Render plan remains Free.
-- The service still points at `shopvoice-commerce-synthetic-20261213`, not this preparation branch.
-- Its existing local data path remains `/tmp/bolkeresolve-staging` and is ephemeral.
-- No `DATABASE_URL` or S3 credentials have been added to Render.
-- No environment variables were changed and no deploy was triggered.
-- No production service, production secret or customer data was accessed or changed.
+The notice explains that this environment uses a dedicated test database and private evidence bucket, that voice input is disabled, and that staging records may be cleared during testing. Do not enter real payment, contact, or identity details.
 
-The next staging-only step, after the latest CI gate passes, is to connect this Render staging service to the dedicated Neon database and private bucket, deploy the preparation branch once, and run the existing post-deploy smoke checks. Public voice remains disabled until a separate staging Gnani key is available.
+Current health/configuration confirms:
 
-## Production remains a separate cutover
+- Public voice and live speech provider access are disabled.
+- No staging `GNANI_API_KEY` is configured.
+- Authentication is required.
+- The service remains on Render Free; no paid Render plan or upgrade was enabled.
+- Neon Free compute can scale to zero after inactivity; the first request may have cold-start latency.
 
-Do not point `bolkeresolve.onrender.com` at this staging project. Production needs its own database/storage project, backup/restore and retention policy, migration rehearsal, monitoring, email verification, and a separate cutover plan. No paid Render upgrade or production migration is included here.
+## Production isolation
 
-## Explicit non-actions
+Production remains separate:
 
-No customer records were migrated or created, no real evidence was uploaded, no voice-provider calls were made, no production branch or service was changed, and no paid plan was enabled. Connection strings and credentials must stay out of Git and public logs.
+- The production Render service `bolkeresolve` was not changed.
+- The production `main` branch was not modified or merged.
+- No production credentials were copied into staging.
+- No customer records, evidence files, or real personal/payment data were migrated or created.
+- No paid plan change or production cutover was performed.
+
+A production migration requires its own Neon project, backup/restore rehearsal, retention policy, monitoring, and an explicit cutover plan. This staging database and storage bucket must not be reused as production infrastructure.
