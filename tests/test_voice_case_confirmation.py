@@ -241,6 +241,34 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("Confirm the amount", response.json()["detail"])
 
+    def test_transcript_proof_can_only_be_revoked_after_an_actual_edit(self):
+        proof = self._attestation()
+        unchanged = self.client.post(
+            "/api/voice/confirmation/discard",
+            json={"transcription_attestation": proof, "edited_transcript": TRANSCRIPT},
+        )
+        self.assertEqual(unchanged.status_code, 200, unchanged.text)
+        self.assertFalse(unchanged.json()["discarded"])
+        self.assertTrue(voice_case_confirmation_service.has_transcription_attestation(
+            TRANSCRIPT, owner_id=self._owner_id()
+        ))
+
+        edited = TRANSCRIPT + " I have already contacted support."
+        discarded = self.client.post(
+            "/api/voice/confirmation/discard",
+            json={"transcription_attestation": proof, "edited_transcript": edited},
+        )
+        self.assertEqual(discarded.status_code, 200, discarded.text)
+        self.assertTrue(discarded.json()["discarded"])
+        self.assertFalse(voice_case_confirmation_service.has_transcription_attestation(
+            TRANSCRIPT, owner_id=self._owner_id()
+        ))
+        saved = self.client.post(
+            "/api/cases",
+            json=self._case_payload(transcript=edited, voice=False, attestation=""),
+        )
+        self.assertEqual(saved.status_code, 201, saved.text)
+
     def test_prepare_requires_server_transcription_proof(self):
         response = self.client.post(
             "/api/voice/confirmation/prepare",
@@ -300,6 +328,8 @@ class VoiceConfirmationFrontendTests(unittest.TestCase):
         self.assertIn("ensureVoiceConfirmation(payload.description)", js)
         self.assertIn("recordButton.disabled=!voiceInputAvailable", js)
         self.assertIn("if(!voiceInputAvailable)", js)
+        self.assertIn("/api/voice/confirmation/discard", js)
+        self.assertIn("edited_transcript:current", js)
 
 
 if __name__ == "__main__":
