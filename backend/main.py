@@ -6768,7 +6768,7 @@ def _safe_evidence_export_name(value: str) -> str:
 
 
 @app.get("/api/cases/{case_id}/evidence/{evidence_id}")
-def fetch_evidence(case_id: str, evidence_id: str, inline: bool = False):
+def fetch_evidence(case_id: str, evidence_id: str, request: Request, inline: bool = False):
     with get_db() as con:
         require_case_access(con, case_id.upper())
         row = con.execute(
@@ -6796,14 +6796,54 @@ def fetch_evidence(case_id: str, evidence_id: str, inline: bool = False):
         raise HTTPException(status_code=404, detail="Evidence file is missing")
     disposition = "inline" if inline else "attachment"
     safe_filename = quote(str(row["original_name"] or "evidence"), safe="")
+    total_size = len(payload)
+    response_body = payload
+    status_code = 200
+    headers = {
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{safe_filename}",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(total_size),
+    }
+
+    # Preserve byte-range support for browser audio/video previews and resumable
+    # evidence downloads. A single range is enough for the shipped media controls;
+    # unknown/multipart range syntax safely falls back to a full 200 response.
+    range_header = request.headers.get("range", "").strip()
+    range_match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header, flags=re.IGNORECASE)
+    if range_match and total_size:
+        start_text, end_text = range_match.groups()
+        if not start_text and not end_text:
+            start = total_size
+            end = total_size - 1
+        elif not start_text:
+            suffix_length = int(end_text)
+            start = max(total_size - suffix_length, 0)
+            end = total_size - 1
+        else:
+            start = int(start_text)
+            end = min(int(end_text), total_size - 1) if end_text else total_size - 1
+        if start >= total_size or end < start:
+            return Response(
+                content=b"",
+                status_code=416,
+                headers={
+                    "Content-Range": f"bytes */{total_size}",
+                    "Accept-Ranges": "bytes",
+                    "Cache-Control": "private, no-store",
+                },
+            )
+        response_body = payload[start:end + 1]
+        status_code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
+        headers["Content-Length"] = str(len(response_body))
+
     return Response(
-        content=payload,
+        content=response_body,
+        status_code=status_code,
         media_type=row["mime_type"],
-        headers={
-            "Content-Disposition": f"{disposition}; filename*=UTF-8''{safe_filename}",
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )
 
 
