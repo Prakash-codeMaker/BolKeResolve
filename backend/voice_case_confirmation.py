@@ -85,6 +85,14 @@ class VoiceCaseConfirmationService:
         self._fernet: Fernet | None = None
         self._mac_key: bytes | None = None
 
+    def storage_ready(self) -> bool:
+        """Report whether encrypted voice state can be persisted in this environment."""
+        try:
+            self._ensure_storage()
+            return True
+        except RuntimeError:
+            return False
+
     def _ensure_storage(self) -> None:
         if self._fernet is not None and self._mac_key is not None:
             return
