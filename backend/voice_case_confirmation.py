@@ -337,7 +337,7 @@ class VoiceCaseConfirmationService:
             "transcript_digest": self._digest(clean),
             "issued_at": now,
         }
-        with self._lock, self._transaction(connection) as con:
+        with self._lock, self._transaction() as con:
             con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
             con.execute(
                 """
@@ -362,7 +362,7 @@ class VoiceCaseConfirmationService:
         token_hash = self._token_hash(token)
         owner_hash = self._owner_hash(owner_id)
         clean = (transcript or "").strip()
-        with self._lock, self._transaction() as con:
+        with self._lock, self._transaction(connection) as con:
             con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
             row = con.execute(
                 "SELECT owner_hash, expires_at, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?",
@@ -448,7 +448,7 @@ class VoiceCaseConfirmationService:
                 "message": "There are too many numeric details to confirm safely in one pass. Please shorten or split the story.",
             }
         now = time.time()
-        with self._lock, self._transaction(connection) as con:
+        with self._lock, self._transaction() as con:
             con.execute("DELETE FROM voice_confirmation_flows WHERE expires_at <= ?", (now,))
             active = con.execute("SELECT COUNT(*) FROM voice_confirmation_flows").fetchone()[0]
             if active >= self.MAX_ACTIVE_FLOWS:
@@ -553,7 +553,7 @@ class VoiceCaseConfirmationService:
             return False
         now = time.time()
         token_hash = self._token_hash(confirmation_token)
-        with self._lock, self._transaction() as con:
+        with self._lock, self._transaction(connection) as con:
             con.execute("DELETE FROM voice_confirmation_flows WHERE expires_at <= ?", (now,))
             row = con.execute(
                 "SELECT * FROM voice_confirmation_flows WHERE token_hash=?", (token_hash,)
