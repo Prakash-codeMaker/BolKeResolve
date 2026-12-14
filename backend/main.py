@@ -184,7 +184,10 @@ async def basic_security_headers(request, call_next):
     # Anonymous voice intake can incur paid STT calls, so production must opt in explicitly.
     public_voice_enabled = os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     if public_voice_enabled and os.getenv("GNANI_API_KEY", "").strip():
-        public_api_paths.update({"/api/voice/transcribe", "/api/voice/confirmation/prepare", "/api/voice/confirmation/respond"})
+        public_api_paths.update({
+            "/api/voice/transcribe", "/api/voice/confirmation/prepare",
+            "/api/voice/confirmation/respond", "/api/voice/confirmation/discard",
+        })
     is_private_api = path.startswith("/api/") and path not in public_api_paths
     user_marker = None
     if AUTH_REQUIRED and request.method in {"POST", "PUT", "PATCH", "DELETE"} and path.startswith("/api/") and path not in {"/api/webhooks/whatsapp", "/api/webhooks/twilio/whatsapp", "/api/webhooks/twilio/whatsapp/status", "/api/webhooks/inbound-email", "/api/shared-intake/preview", "/api/shared-intake/discard"}:
@@ -824,6 +827,10 @@ class VoiceConfirmationRespondRequest(BaseModel):
     flow_id: str = Field(min_length=16, max_length=100)
     session_id: str = Field(min_length=16, max_length=100)
     confirmed: bool
+
+
+class VoiceConfirmationDiscardRequest(BaseModel):
+    transcription_attestation: str = Field(min_length=32, max_length=200)
 
 
 class SharedIntakeAttachRequest(BaseModel):
@@ -3957,6 +3964,26 @@ def respond_to_voice_case_confirmation(request: VoiceConfirmationRespondRequest,
         confirmed=request.confirmed,
         owner_id=_voice_confirmation_owner(http_request),
     )
+
+
+@app.post("/api/voice/confirmation/discard")
+def discard_voice_transcription_attestation(
+    request: VoiceConfirmationDiscardRequest, http_request: Request,
+):
+    if AUTH_REQUIRED and not CURRENT_USER_ID.get() and os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(status_code=401, detail="Sign in to manage voice input, or continue by typing.")
+    if AUTH_REQUIRED and not CURRENT_USER_ID.get():
+        enforce_public_preview_rate_limit(
+            http_request, "voice-confirmation", int(os.getenv("BOLKE_PUBLIC_PREVIEW_LIMIT_PER_MINUTE", "25"))
+        )
+    try:
+        discarded = voice_case_confirmation_service.revoke_transcription_attestation(
+            request.transcription_attestation,
+            owner_id=_voice_confirmation_owner(http_request),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
+    return {"ok": True, "discarded": bool(discarded)}
 
 
 @app.post("/api/resolution/preview")
