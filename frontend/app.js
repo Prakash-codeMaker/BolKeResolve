@@ -619,12 +619,19 @@ $('#voiceConfirmationPanel')?.addEventListener('click',async event=>{
 $('#description')?.addEventListener('input',()=>{
   const current=$('#description')?.value?.trim()||'';
   if(voiceInputActive&&voiceTranscriptionTranscript&&current!==voiceTranscriptionTranscript){
-    // An edited ASR transcript is now user-authored text. Do not claim the server's
-    // original transcript attestation still covers the edited wording.
+    // Editing changes the source to typed input. Revoke the unused server proof so
+    // later typed stories in this same browser cannot be mistaken for the old audio.
+    const staleAttestation=voiceTranscriptionAttestation;
     voiceInputActive=false;
     voiceTranscriptionAttestation='';
     voiceTranscriptionTranscript='';
     resetVoiceConfirmationState();
+    if(staleAttestation){
+      api('/api/voice/confirmation/discard',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({transcription_attestation:staleAttestation})
+      }).catch(()=>{});
+    }
     setVoiceFeedback('You edited the transcript, so this story will be saved as typed input. Please review it before saving.');
     return;
   }
