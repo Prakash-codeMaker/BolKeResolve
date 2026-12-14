@@ -64,8 +64,70 @@ def translate_sql(statement: str) -> str:
     return _replace_qmark_placeholders(sql)
 
 def split_sql_script(script: str) -> list[str]:
-    """The application's current DDL has no semicolons inside quoted values."""
-    return [part.strip() for part in str(script or "").split(";") if part.strip()]
+    """Split SQL statements without treating semicolons in literals/comments as separators."""
+    statements: list[str] = []
+    current: list[str] = []
+    i = 0
+    quote = None
+    line_comment = False
+    block_comment = False
+    source = str(script or "")
+    while i < len(source):
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < len(source) else ""
+        if line_comment:
+            current.append(ch)
+            if ch == "\n":
+                line_comment = False
+            i += 1
+            continue
+        if block_comment:
+            current.append(ch)
+            if ch == "*" and nxt == "/":
+                current.append(nxt)
+                i += 2
+                block_comment = False
+            else:
+                i += 1
+            continue
+        if quote:
+            current.append(ch)
+            if ch == quote:
+                if nxt == quote:
+                    current.append(nxt)
+                    i += 2
+                    continue
+                quote = None
+            i += 1
+            continue
+        if ch == "-" and nxt == "-":
+            current.extend((ch, nxt))
+            i += 2
+            line_comment = True
+            continue
+        if ch == "/" and nxt == "*":
+            current.extend((ch, nxt))
+            i += 2
+            block_comment = True
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            current.append(ch)
+            i += 1
+            continue
+        if ch == ";":
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current = []
+            i += 1
+            continue
+        current.append(ch)
+        i += 1
+    tail = "".join(current).strip()
+    if tail:
+        statements.append(tail)
+    return statements
 
 def _order_schema_statements(statements: Iterable[str]) -> list[str]:
     """Order CREATE TABLE statements by FK dependencies, then run indexes."""
