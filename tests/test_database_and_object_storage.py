@@ -97,7 +97,7 @@ class EvidenceStorageTests(unittest.TestCase):
                         store.save(key, b"unsafe")
 
     def test_s3_mode_requires_separate_credentials(self):
-        keys = ("BOLKE_S3_ENDPOINT_URL", "BOLKE_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
+        keys = ("BOLKE_S3_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "BOLKE_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
         with patch.dict(os.environ, {"BOLKE_OBJECT_STORAGE_BACKEND": "s3"}, clear=False):
             previous = {key: os.environ.pop(key, None) for key in keys}
             try:
@@ -105,6 +105,25 @@ class EvidenceStorageTests(unittest.TestCase):
             finally:
                 for key, value in previous.items():
                     if value is not None: os.environ[key] = value
+
+    def test_neon_standard_endpoint_variable_is_supported(self):
+        from unittest.mock import patch
+        fake_client = _FakeS3()
+        with patch.dict(os.environ, {
+            "BOLKE_OBJECT_STORAGE_BACKEND": "s3",
+            "AWS_ENDPOINT_URL_S3": "https://branch.storage.example",
+            "BOLKE_S3_BUCKET": "private-evidence",
+            "AWS_ACCESS_KEY_ID": "token-id",
+            "AWS_SECRET_ACCESS_KEY": "secret-key",
+            "AWS_REGION": "ap-southeast-1",
+        }, clear=False), patch("boto3.client", return_value=fake_client) as client_factory:
+            store = create_evidence_storage("/unused-not-created")
+            self.assertEqual(store.backend, "s3")
+            self.assertEqual(store.bucket, "private-evidence")
+            kwargs = client_factory.call_args.kwargs
+            self.assertEqual(kwargs["endpoint_url"], "https://branch.storage.example")
+            self.assertEqual(kwargs["region_name"], "ap-southeast-1")
+            self.assertEqual(kwargs["config"].s3["addressing_style"], "path")
 
 if __name__ == "__main__":
     unittest.main()
