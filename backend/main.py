@@ -75,6 +75,8 @@ AUTH_ENABLED = AUTH_REQUIRED or os.getenv("BOLKE_ACCOUNTS_ENABLED", "true").stri
 EMAIL_VERIFICATION_REQUIRED = DEPLOYMENT_ENV == "production" or os.getenv("BOLKE_EMAIL_VERIFICATION_REQUIRED", "false").strip().lower() in {"1", "true", "yes", "on"}
 COOKIE_SECURE = DEPLOYMENT_ENV == "production" or os.getenv("BOLKE_COOKIE_SECURE", "false").strip().lower() in {"1", "true", "yes", "on"}
 SESSION_COOKIE_NAME = "bolke_session"
+VOICE_GUEST_COOKIE_NAME = "bolke_voice_guest"
+VOICE_GUEST_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 PASSWORD_HASH_ITERATIONS = 600_000
 CURRENT_USER_ID: ContextVar[str | None] = ContextVar("bolke_current_user_id", default=None)
@@ -169,6 +171,14 @@ app = FastAPI(title="BolKeResolve API", version="0.5.0", lifespan=app_lifespan)
 async def basic_security_headers(request, call_next):
     response = None
     path = request.url.path
+    # Give anonymous browsers a random, HttpOnly per-browser identity. IP/UA-only
+    # fallbacks merge unrelated visitors behind NATs, campus Wi-Fi and corporate proxies.
+    guest_cookie_to_set = ""
+    if path == "/" or path.startswith("/api/"):
+        guest_cookie = request.cookies.get(VOICE_GUEST_COOKIE_NAME, "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{40,80}", guest_cookie):
+            guest_cookie_to_set = secrets.token_urlsafe(32)
+            request.state.voice_guest_session = guest_cookie_to_set
     # Public shell/status and authentication routes remain available; personal APIs are gated in production.
     public_api_paths = {"/api/health", "/api/config", "/api/support-directory", "/api/auth/me", "/api/auth/login", "/api/auth/register", "/api/auth/logout", "/api/auth/verify-email", "/api/auth/verification/resend", "/api/auth/password-reset/request", "/api/auth/password-reset/confirm", "/api/extraction/preview", "/api/resolution/preview", "/api/webhooks/whatsapp", "/api/webhooks/twilio/whatsapp", "/api/webhooks/twilio/whatsapp/status", "/api/webhooks/inbound-email", "/api/shared-intake/preview", "/api/shared-intake/discard"}
     # Anonymous voice intake can incur paid STT calls, so production must opt in explicitly.
@@ -208,6 +218,16 @@ async def basic_security_headers(request, call_next):
         # to set route-specific cache headers.
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
+    if guest_cookie_to_set:
+        response.set_cookie(
+            VOICE_GUEST_COOKIE_NAME,
+            guest_cookie_to_set,
+            max_age=VOICE_GUEST_COOKIE_MAX_AGE_SECONDS,
+            path="/",
+            secure=COOKIE_SECURE,
+            httponly=True,
+            samesite="lax",
+        )
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     if path == "/" and (request.query_params.get("shared_intake") or request.query_params.get("verify_email") or request.query_params.get("reset_password")):
@@ -3867,11 +3887,16 @@ def _voice_confirmation_owner(request: Request) -> str:
         user_id = lookup_session_user(session_token) if session_token else None
     if user_id:
         return "user:" + str(user_id)
-    session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
-    client_host = request.client.host if request.client else "unknown"
-    user_agent = request.headers.get("user-agent", "")
-    material = session_token or (client_host + "|" + user_agent)
-    return "guest:" + hashlib.sha256(material.encode("utf-8")).hexdigest()
+    guest_session = (
+        request.cookies.get(VOICE_GUEST_COOKIE_NAME, "")
+        or getattr(request.state, "voice_guest_session", "")
+    )
+    if not guest_session:
+        # The HTTP middleware normally initialises this. This fail-safe preserves
+        # isolation for direct handler/test invocation without reverting to IP identity.
+        guest_session = secrets.token_urlsafe(32)
+        request.state.voice_guest_session = guest_session
+    return "guest:" + hashlib.sha256(guest_session.encode("utf-8")).hexdigest()
 
 
 @app.post("/api/voice/confirmation/prepare")
@@ -3978,19 +4003,6 @@ def list_cases():
 def create_case(request: CaseCreate, http_request: Request):
     validate_payment_date(request.payment_date)
     voice_owner = _voice_confirmation_owner(http_request) if request.voice_input else ""
-    if request.voice_input:
-        try:
-            provenance_valid = voice_case_confirmation_service.verify_transcription_attestation(
-                request.voice_transcription_attestation, request.description,
-                owner_id=voice_owner, consume=False,
-            )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
-        if not provenance_valid:
-            raise HTTPException(
-                status_code=409,
-                detail="The voice transcript proof is missing, expired or does not match this story. Record it again or edit the story and continue as typed input.",
-            )
     if request.language_code not in LANGUAGES:
         raise HTTPException(status_code=400, detail="Choose a supported language code.")
     case_id = safe_case_id()
@@ -4013,31 +4025,32 @@ def create_case(request: CaseCreate, http_request: Request):
                 "redacted_types": redaction_types,
                 "message": "Sensitive-looking values were redacted before this case was stored. Please review the saved description for accuracy.",
             }
-        # Consume the one-time read-back and transcription proofs only after all
-        # request validation and resolution computation has completed, immediately
-        # before the database insert.
+        # One SQLite write transaction now covers proof consumption and case creation.
+        # If validation or any later insert fails, both one-time tokens are restored.
+        con.execute("BEGIN IMMEDIATE")
         if request.voice_input:
-            if voice_case_confirmation_service.requires_confirmation(request.description):
-                accepted = voice_case_confirmation_service.verify_and_consume(
-                    request.voice_confirmation_token,
-                    request.description,
-                    owner_id=voice_owner,
-                    form_amount=request.amount,
-                )
-                if not accepted:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
-                    )
             try:
+                if voice_case_confirmation_service.requires_confirmation(request.description):
+                    accepted = voice_case_confirmation_service.verify_and_consume(
+                        request.voice_confirmation_token,
+                        request.description,
+                        owner_id=voice_owner,
+                        form_amount=request.amount,
+                        connection=con,
+                    )
+                    if not accepted:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
+                        )
                 provenance_consumed = voice_case_confirmation_service.verify_transcription_attestation(
                     request.voice_transcription_attestation, request.description,
-                    owner_id=voice_owner, consume=True,
+                    owner_id=voice_owner, consume=True, connection=con,
                 )
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
             if not provenance_consumed:
-                raise HTTPException(status_code=409, detail="This voice transcript proof has already been used. Record it again before saving another voice case.")
+                raise HTTPException(status_code=409, detail="The voice transcript proof is missing, expired or already used. Record it again before saving another voice case.")
         con.execute(
             "INSERT INTO cases (case_id, owner_id, created_at, updated_at, issue_type, merchant, amount, payment_date, language_code, description, status, case_stage, payment_status, contacted_support, resolution_json, redaction_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
