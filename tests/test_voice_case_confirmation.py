@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 _TEST_DATA = tempfile.TemporaryDirectory(prefix="bolke-voice-confirm-")
 os.environ["BOLKE_DATA_DIR"] = _TEST_DATA.name
@@ -98,6 +99,32 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         # One-time receipt replay must not permit a second voice-originated case.
         replay = self.client.post("/api/cases", json=self._case_payload(token=token))
         self.assertEqual(replay.status_code, 409)
+
+    def test_case_insert_failure_rolls_back_both_voice_proofs(self):
+        token, _ = self._prepare_and_confirm()
+        failing_client = TestClient(
+            app, headers={"user-agent": "testclient"}, raise_server_exceptions=False
+        )
+        failing_client.cookies.set(
+            "bolke_voice_guest", "unit-test-guest-session-000000000000000000000000"
+        )
+        with patch("backend.main.record_product_quality_event", side_effect=RuntimeError("forced insert failure")):
+            failed = failing_client.post(
+                "/api/cases", json=self._case_payload(token=token)
+            )
+        self.assertEqual(failed.status_code, 500)
+
+        # The failed insert must not burn the read-back or transcription token.
+        saved = self.client.post("/api/cases", json=self._case_payload(token=token))
+        self.assertEqual(saved.status_code, 201, saved.text)
+
+    def test_health_reports_voice_confirmation_storage_readiness(self):
+        response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertTrue(data["voice_confirmation_storage_ready"])
+        self.assertIn("voice_provider_configured", data)
+        self.assertIn("voice_input_configured", data)
 
     def test_voice_case_with_numeric_fields_cannot_skip_confirmation(self):
         self.current_attestation = self._attestation()
