@@ -57,7 +57,7 @@ The job should run only against the explicit staging environment and fail closed
 6. Delete the runner workspace at job exit. Do not publish archives as GitHub Actions artifacts, commit them, or place them in the application bucket.
 7. Record the run ID, timestamp, encrypted object keys, byte sizes, checksums, source database identity, and success/failure. Never record secret values.
 
-The workflow should not use a destructive sync option such as --delete, and routine backup runs must never delete prior backup objects. Apply retention through the destination lifecycle policy after the retention period is approved.
+The workflow should not use a destructive sync option such as --delete, and routine backup runs must never delete prior backup objects. Apply retention through the destination lifecycle policy after the retention period is approved. Because the database and evidence bucket do not share a transaction, coordinate a short read-only/maintenance window for the two captures so the database metadata and object bytes represent a consistent backup point. The staging application does not currently provide an atomic cross-store backup snapshot.
 
 ## Operator command pattern
 
@@ -68,10 +68,10 @@ This is a command pattern for a reviewed operator script, not an active workflow
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
 
-    : "\${STAGING_DATABASE_URL_DIRECT:?missing direct staging database URL}"
-    : "\${BACKUP_AGE_RECIPIENT:?missing age public recipient}"
-    : "\${BACKUP_S3_ENDPOINT_URL:?missing external backup endpoint}"
-    : "\${BACKUP_S3_BUCKET:?missing external backup bucket}"
+    : "${STAGING_DATABASE_URL_DIRECT:?missing direct staging database URL}"
+    : "${BACKUP_AGE_RECIPIENT:?missing age public recipient}"
+    : "${BACKUP_S3_ENDPOINT_URL:?missing external backup endpoint}"
+    : "${BACKUP_S3_BUCKET:?missing external backup bucket}"
 
     pg_dump --format=custom "$STAGING_DATABASE_URL_DIRECT" |
       age -r "$BACKUP_AGE_RECIPIENT" > "$WORK/database.dump.age"
@@ -90,14 +90,24 @@ This is a command pattern for a reviewed operator script, not an active workflow
 
     sha256sum "$WORK/database.dump.age" "$WORK/evidence.tar.gz.age" > "$WORK/SHA256SUMS"
 
-    # Upload encrypted files only; no delete or public ACL options.
+    # Use one stable prefix for the entire database/evidence backup set.
+    PREFIX="shopvoice-staging/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID:-manual}"
+
+    # Upload encrypted files only; read each object back and compare its bytes.
     for FILE in "$WORK/database.dump.age" "$WORK/evidence.tar.gz.age" "$WORK/SHA256SUMS"; do
+      NAME="$(basename "$FILE")"
+      KEY="$PREFIX/$NAME"
       env AWS_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
         AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
         AWS_REGION="$BACKUP_S3_REGION" AWS_EC2_METADATA_DISABLED=true \
         aws --endpoint-url "$BACKUP_S3_ENDPOINT_URL" s3 cp "$FILE" \
-        "s3://$BACKUP_S3_BUCKET/shopvoice-staging/$(date -u +%Y%m%dT%H%M%SZ)/" \
-        --only-show-errors
+        "s3://$BACKUP_S3_BUCKET/$KEY" --only-show-errors
+      env AWS_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
+        AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
+        AWS_REGION="$BACKUP_S3_REGION" AWS_EC2_METADATA_DISABLED=true \
+        aws --endpoint-url "$BACKUP_S3_ENDPOINT_URL" s3 cp \
+        "s3://$BACKUP_S3_BUCKET/$KEY" "$WORK/readback-$NAME" --only-show-errors
+      cmp "$FILE" "$WORK/readback-$NAME"
     done
 
 The command pattern assumes the AWS CLI and selected external provider are compatible with the configured S3 endpoint. Review endpoint signing, bucket versioning, object lock, and lifecycle behavior against that provider before use. The ephemeral workspace contains plaintext evidence objects during collection, so it must be short-lived, access-controlled, and removed on exit. Do not run this procedure against real customer evidence until the privacy/security owner has approved the runner and destination controls.
@@ -107,8 +117,20 @@ The command pattern assumes the AWS CLI and selected external provider are compa
 Perform a restore only into a newly created, isolated staging database and an empty private test bucket in the approved backup environment. Never test restore over the live staging database or bucket.
 
 1. Download the selected encrypted database and evidence archives, verify their recorded SHA-256 checksums, and decrypt locally using the offline age identity.
-2. Inspect the database archive with pg_restore --list. Restore into the empty temporary database using pg_restore --exit-on-error --single-transaction --no-owner --no-privileges. Do not use --clean or --if-exists; the target must be new and empty.
-3. Extract the evidence archive into a temporary directory, validate every file against the included SHA-256 manifest, and upload those objects to the empty private restore bucket. Preserve the original object keys.
+2. Inspect the database archive with pg_restore --list. For example, after downloading the encrypted archive:
+   
+       age -d -i "$AGE_IDENTITY_FILE" "$DB_ARCHIVE" |
+         pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="$RESTORE_DATABASE_URL" -
+
+   Restore only into the newly created empty database. Do not use --clean or --if-exists.
+3. Extract the evidence archive into a temporary directory, validate every file against the included SHA-256 manifest, and upload those objects to the empty private restore bucket. Preserve the original object keys and content-type metadata required by the application. For example:
+
+       mkdir -p "$RESTORE_WORK"
+       age -d -i "$AGE_IDENTITY_FILE" "$EVIDENCE_ARCHIVE" |
+         tar -xz -C "$RESTORE_WORK"
+       (cd "$RESTORE_WORK/evidence" && sha256sum -c ../evidence.SHA256SUMS)
+
+   Then upload the verified evidence directory to the empty private restore bucket using the restore destination credentials.
 4. Point a separate, temporary staging app instance at the restored database and restore bucket. Verify application startup, schema/table counts, row counts, case-to-evidence references, owner-only evidence access, download byte equality, and byte-range responses.
 5. Record restore start/end times, measured RTO, backup age at restore (measured RPO), missing/corrupt objects, and any manual repair. Remove the temporary database, app, and bucket contents only after recording the results and confirming they are not needed for investigation.
 
