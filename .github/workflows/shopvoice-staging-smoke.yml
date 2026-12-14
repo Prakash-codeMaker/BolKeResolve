@@ -12,6 +12,9 @@ on:
       - "tests/test_voice_case_confirmation.py"
       - "tests/test_voice_confirmation_persistence.py"
       - "tests/test_voice_intake_browser.py"
+      - "frontend/app.js"
+      - "frontend/index.html"
+      - "frontend/styles.css"
 
 permissions:
   actions: read
@@ -112,6 +115,12 @@ jobs:
                     const home = await fetch(baseUrl + "/", { signal: AbortSignal.timeout(10000) });
                     if (home.status !== 200) {
                       core.setFailed(`Staging homepage returned HTTP ${home.status} after the new revision became live.`);
+                      return;
+                    }
+
+                    const homeHtml = await home.text();
+                    if (!homeHtml.includes("STAGING ENVIRONMENT") || !homeHtml.includes("SYNTHETIC DATA ONLY")) {
+                      core.setFailed("Staging homepage is missing the synthetic-data-only warning.");
                       return;
                     }
 
