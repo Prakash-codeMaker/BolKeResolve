@@ -158,6 +158,15 @@ def _postgres_ddl(statement: str) -> str:
     sql = re.sub(r"(?i)\bBLOB\b", "BYTEA", sql)
     return re.sub(r"(?is)\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b", "BIGSERIAL PRIMARY KEY", sql)
 
+def _adapt_parameters(parameters):
+    """SQLite stores booleans in INTEGER columns; preserve that behaviour in PG."""
+    if parameters is None:
+        return None
+    if isinstance(parameters, dict):
+        return {key: int(value) if isinstance(value, bool) else value for key, value in parameters.items()}
+    return tuple(int(value) if isinstance(value, bool) else value for value in parameters)
+
+
 class PostgresCompatConnection:
     """A deliberately small sqlite-like facade backed by psycopg 3."""
     is_postgres = True
@@ -171,9 +180,12 @@ class PostgresCompatConnection:
                 "WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position",
                 (pragma.group(1),))
         translated = translate_sql(sql)
-        return self._connection.execute(translated) if parameters is None else self._connection.execute(translated, parameters)
+        return self._connection.execute(translated) if parameters is None else self._connection.execute(translated, _adapt_parameters(parameters))
     def executemany(self, statement: str, parameters):
-        return self._connection.executemany(translate_sql(statement), parameters)
+        return self._connection.executemany(
+            translate_sql(statement),
+            (_adapt_parameters(row) for row in parameters),
+        )
     def executescript(self, script: str):
         cursor = None
         for statement in _order_schema_statements(split_sql_script(script)):
