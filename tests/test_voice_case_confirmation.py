@@ -128,6 +128,12 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertIn("voice_provider_configured", data)
         self.assertIn("voice_input_configured", data)
 
+    def test_health_exposes_render_deployment_revision(self):
+        with patch.dict(os.environ, {"RENDER_GIT_COMMIT": "synthetic-commit-sha"}):
+            response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["deployment_revision"], "synthetic-commit-sha")
+
     def test_health_hides_voice_when_authentication_is_required(self):
         self.client.cookies.delete("bolke_session")
         with (
