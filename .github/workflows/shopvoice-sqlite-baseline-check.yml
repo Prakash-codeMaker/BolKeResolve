@@ -1,0 +1,33 @@
+name: ShopVoice SQLite baseline regression comparison
+
+on:
+  push:
+    branches:
+      - shopvoice-sqlite-baseline-check
+    paths:
+      - ".github/workflows/shopvoice-sqlite-baseline-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout original staging code without persistence migration
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-test.txt
+      - name: Install Chromium for browser tests
+        run: python -m playwright install --with-deps chromium
+      - name: Run complete original SQLite regression suite
+        run: python -m unittest discover -s tests -v
