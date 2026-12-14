@@ -3597,7 +3597,7 @@ def health(request: Request) -> dict:
         "resolution_rulebook_version": RULEBOOK_VERSION,
         "resolution_rulebook_reviewed_on": RULEBOOK_REVIEWED_ON,
         "share_target_available": bool(share_intake_capability()["enabled"]),
-        "mode": "production-auth-protected" if AUTH_REQUIRED else "local-development-only",
+        "mode": f"{DEPLOYMENT_ENV}-auth-protected" if AUTH_REQUIRED else "local-development-only",
         "authentication_required": AUTH_REQUIRED,
         "accounts_enabled": AUTH_ENABLED,
     }
