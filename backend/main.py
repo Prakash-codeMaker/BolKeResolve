@@ -4067,6 +4067,23 @@ def create_case(request: CaseCreate, http_request: Request):
         con.execute("BEGIN IMMEDIATE")
         if voice_originated:
             try:
+                # Validate and consume provenance first. Both proof changes occur
+                # inside this case transaction, so a later read-back failure or
+                # database rollback restores the proof for a safe retry.
+                if request.voice_input:
+                    provenance_consumed = voice_case_confirmation_service.verify_transcription_attestation(
+                        request.voice_transcription_attestation, request.description,
+                        owner_id=voice_owner, consume=True, connection=con,
+                    )
+                else:
+                    # A browser flag is never proof of source. If this exact text has
+                    # an outstanding server-issued STT attestation, enforce voice
+                    # read-back even when a hostile client labels it as typed.
+                    provenance_consumed = voice_case_confirmation_service.consume_matching_transcription_attestations(
+                        request.description, owner_id=voice_owner, connection=con
+                    )
+                if not provenance_consumed:
+                    raise HTTPException(status_code=409, detail="The voice transcript proof is missing, expired or already used. Record it again before saving another voice case.")
                 if voice_case_confirmation_service.requires_confirmation(request.description):
                     accepted = voice_case_confirmation_service.verify_and_consume(
                         request.voice_confirmation_token,
@@ -4080,22 +4097,8 @@ def create_case(request: CaseCreate, http_request: Request):
                             status_code=409,
                             detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
                         )
-                if request.voice_input:
-                    provenance_consumed = voice_case_confirmation_service.verify_transcription_attestation(
-                        request.voice_transcription_attestation, request.description,
-                        owner_id=voice_owner, consume=True, connection=con,
-                    )
-                else:
-                    # A browser flag is never proof of source. If this exact text has
-                    # an outstanding server-issued STT attestation, enforce voice
-                    # read-back even when a hostile client labels it as typed.
-                    provenance_consumed = voice_case_confirmation_service.consume_matching_transcription_attestations(
-                        request.description, owner_id=voice_owner, connection=con
-                    )
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
-            if not provenance_consumed:
-                raise HTTPException(status_code=409, detail="The voice transcript proof is missing, expired or already used. Record it again before saving another voice case.")
         con.execute(
             "INSERT INTO cases (case_id, owner_id, created_at, updated_at, issue_type, merchant, amount, payment_date, language_code, description, status, case_stage, payment_status, contacted_support, resolution_json, redaction_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
