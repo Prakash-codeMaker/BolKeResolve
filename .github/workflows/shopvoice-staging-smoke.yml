@@ -73,7 +73,7 @@ jobs:
           STAGING_URL: https://bolkeresolve-shopvoice-staging.onrender.com
         with:
           script: |
-            const baseUrl = process.env.STAGING_URL.replace(/\\/$/, "");
+            const baseUrl = process.env.STAGING_URL.endsWith("/") ? process.env.STAGING_URL.slice(0, -1) : process.env.STAGING_URL;
             const expectedSha = context.sha;
             const deadline = Date.now() + 12 * 60 * 1000;
             const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
