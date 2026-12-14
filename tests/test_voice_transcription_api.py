@@ -69,8 +69,9 @@ class VoiceTranscriptionApiTests(unittest.TestCase):
             owner_id=self._owner_id(), consume=False,
         ))
 
-        sent = provider.post.await_args.kwargs
-        self.assertEqual(sent["url"], "https://api.vachana.ai/stt/v3")
+        call = provider.post.await_args
+        self.assertEqual(call.args[0], "https://api.vachana.ai/stt/v3")
+        sent = call.kwargs
         self.assertEqual(sent["headers"]["X-API-Key-ID"], "test-key")
         self.assertEqual(sent["data"]["model"], "prisma-v3.0")
         self.assertEqual(sent["data"]["language_code"], "indic-auto")
