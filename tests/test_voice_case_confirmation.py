@@ -128,6 +128,42 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertIn("voice_provider_configured", data)
         self.assertIn("voice_input_configured", data)
 
+    def test_health_hides_voice_when_authentication_is_required(self):
+        with (
+            patch("backend.main.AUTH_REQUIRED", True),
+            patch("backend.main.lookup_session_user", return_value=None),
+            patch("backend.main.voice_case_confirmation_service.storage_ready", return_value=True),
+            patch.dict(os.environ, {"GNANI_API_KEY": "test-provider-key", "BOLKE_PUBLIC_VOICE_ENABLED": "false"}),
+        ):
+            response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertTrue(data["voice_provider_configured"])
+        self.assertTrue(data["voice_confirmation_storage_ready"])
+        self.assertFalse(data["voice_access_allowed"])
+        self.assertFalse(data["voice_input_configured"])
+
+    def test_health_enables_voice_for_signed_in_user_or_public_voice_opt_in(self):
+        with (
+            patch("backend.main.AUTH_REQUIRED", True),
+            patch("backend.main.lookup_session_user", return_value="user-123"),
+            patch("backend.main.voice_case_confirmation_service.storage_ready", return_value=True),
+            patch.dict(os.environ, {"GNANI_API_KEY": "test-provider-key", "BOLKE_PUBLIC_VOICE_ENABLED": "false"}),
+        ):
+            signed_in = self.client.get("/api/health")
+        self.assertTrue(signed_in.json()["voice_access_allowed"])
+        self.assertTrue(signed_in.json()["voice_input_configured"])
+
+        with (
+            patch("backend.main.AUTH_REQUIRED", True),
+            patch("backend.main.lookup_session_user", return_value=None),
+            patch("backend.main.voice_case_confirmation_service.storage_ready", return_value=True),
+            patch.dict(os.environ, {"GNANI_API_KEY": "test-provider-key", "BOLKE_PUBLIC_VOICE_ENABLED": "true"}),
+        ):
+            public = self.client.get("/api/health")
+        self.assertTrue(public.json()["voice_access_allowed"])
+        self.assertTrue(public.json()["voice_input_configured"])
+
     def test_voice_case_with_numeric_fields_cannot_skip_confirmation(self):
         self.current_attestation = self._attestation()
         response = self.client.post("/api/cases", json=self._case_payload())
