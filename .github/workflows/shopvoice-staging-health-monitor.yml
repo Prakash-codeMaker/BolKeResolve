@@ -1,6 +1,12 @@
 name: ShopVoice staging six-hour health monitor
 
 on:
+  push:
+    branches:
+      - shopvoice-commerce-synthetic-20261213
+    paths:
+      - ".github/workflows/shopvoice-staging-health-monitor.yml"
+      - "scripts/staging_health_monitor.mjs"
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
