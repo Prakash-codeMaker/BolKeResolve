@@ -3508,7 +3508,10 @@ def public_config(request: Request) -> dict:
     session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
     authenticated_user = bool(lookup_session_user(session_token)) if session_token else False
     public_voice_enabled = os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
-    voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip())
+    test_stt_adapter_ready = (
+        DEPLOYMENT_ENV == "test" and bool(os.getenv("BOLKE_TEST_STT_TRANSCRIPT", "").strip())
+    )
+    voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip()) or test_stt_adapter_ready
     voice_confirmation_storage_ready = voice_case_confirmation_service.storage_ready()
     guided_voice_enabled = (
         voice_provider_ready and voice_confirmation_storage_ready
@@ -3548,7 +3551,7 @@ def public_config(request: Request) -> dict:
 
 
 @app.get("/api/health")
-def health() -> dict:
+def health(request: Request) -> dict:
     database_ready = False
     try:
         with get_db() as con:
@@ -3561,7 +3564,11 @@ def health() -> dict:
     )
     voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip()) or test_stt_adapter_ready
     voice_confirmation_storage_ready = voice_case_confirmation_service.storage_ready()
-    voice_input_ready = voice_provider_ready and voice_confirmation_storage_ready
+    session_token = request.cookies.get(SESSION_COOKIE_NAME, "")
+    authenticated_user = bool(lookup_session_user(session_token)) if session_token else False
+    public_voice_enabled = os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    voice_access_allowed = not AUTH_REQUIRED or authenticated_user or public_voice_enabled
+    voice_input_ready = voice_provider_ready and voice_confirmation_storage_ready and voice_access_allowed
     return {
         "ok": database_ready,
         "database_ready": database_ready,
@@ -3570,6 +3577,7 @@ def health() -> dict:
         "voice_input_configured": voice_input_ready,
         "voice_provider_configured": voice_provider_ready,
         "voice_confirmation_storage_ready": voice_confirmation_storage_ready,
+        "voice_access_allowed": voice_access_allowed,
         "read_aloud_configured": voice_provider_ready,
         "supported_speech_languages": sorted(LANGUAGES.keys()),
         "language_recognition_option_available": True,
