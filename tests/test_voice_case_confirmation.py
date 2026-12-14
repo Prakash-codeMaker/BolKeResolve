@@ -1,5 +1,6 @@
 """End-to-end tests for voice case read-back and save enforcement."""
 import os
+import secrets
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +23,8 @@ TRANSCRIPT = (
 class VoiceCaseConfirmationFlowTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app, headers={"user-agent": "testclient"})
-        self.client.cookies.set("bolke_voice_guest", "unit-test-guest-session-000000000000000000000000")
+        self.guest_cookie = "unit-test-" + secrets.token_urlsafe(32)
+        self.client.cookies.set("bolke_voice_guest", self.guest_cookie)
 
     def _owner_id(self):
         scope = {
@@ -30,7 +32,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
             "path": "/", "raw_path": b"/", "query_string": b"",
             "headers": [
                 (b"user-agent", b"testclient"),
-                (b"cookie", b"bolke_voice_guest=unit-test-guest-session-000000000000000000000000"),
+                (b"cookie", f"bolke_voice_guest={self.guest_cookie}".encode()),
             ],
             "client": ("testclient", 50000), "server": ("testserver", 80),
         }
@@ -106,7 +108,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
             app, headers={"user-agent": "testclient"}, raise_server_exceptions=False
         )
         failing_client.cookies.set(
-            "bolke_voice_guest", "unit-test-guest-session-000000000000000000000000"
+            "bolke_voice_guest", self.guest_cookie
         )
         with patch("backend.main.record_product_quality_event", side_effect=RuntimeError("forced insert failure")):
             failed = failing_client.post(
@@ -188,7 +190,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
             json=self._case_payload(voice=True, attestation=""),
         )
         self.assertEqual(response.status_code, 409)
-        self.assertIn("voice transcript proof", response.json()["detail"])
+        self.assertIn("Confirm the amount", response.json()["detail"])
 
     def test_voice_transcript_cannot_bypass_readback_by_omitting_client_flag(self):
         token, _ = self._prepare_and_confirm()
