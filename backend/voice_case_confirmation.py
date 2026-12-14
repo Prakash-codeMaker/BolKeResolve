@@ -15,6 +15,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
@@ -479,8 +480,19 @@ class VoiceCaseConfirmationService:
             )
             return True
 
+    @staticmethod
+    def _normalise_decimal_digits(value: str) -> str:
+        """Normalise Unicode decimal digits so Hindi speech cannot bypass read-back."""
+        return "".join(
+            str(unicodedata.digit(character)) if character.isdecimal() else character
+            for character in value
+        )
+
     def _extract_candidates(self, transcript: str) -> list[tuple[SlotType, str]]:
-        text = (transcript or "").strip()
+        # Extraction and high-impact identifier checks must use the same digit
+        # normalisation. In particular, Devanagari order/UTR digits must not
+        # silently evade the confirmation gate.
+        text = self._normalise_decimal_digits((transcript or "").strip())
         if not text:
             return []
         candidates: list[tuple[SlotType, str]] = []
