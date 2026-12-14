@@ -27,7 +27,7 @@ The Render service is connected to the database using the dedicated `bolke_stagi
 - URL: https://bolkeresolve-shopvoice-staging.onrender.com
 - Region: Singapore
 - Plan: Free
-- Latest deployment: `dep-dcfnhedg1s2s73bmfbl0` (live)
+- Latest deployment: `dep-dcfnhedg1s2s73b89cb0` (live)
 
 The staging environment has `BOLKE_DATABASE_BACKEND=postgres` and `BOLKE_OBJECT_STORAGE_BACKEND=s3`. Database and storage credentials are stored as Render environment secrets; no secret value or connection string is committed to Git.
 
@@ -75,12 +75,13 @@ The Neon storage credential is scoped only to `storage:read` and `storage:write`
 - The latest live health response reports `ok=true`, `database_ready=true`, `voice_confirmation_storage_ready=true`, `mode=staging-auth-protected`, and `authentication_required=true`.
 - The live `/api/cases` endpoint returns HTTP `401` without a session.
 - The live `/api/config` reports `environment=staging` and `guided_voice_enabled=false`.
+- The live private-evidence round-trip workflow passed (`49217499396`): it registered a disposable staging account, created a synthetic case, uploaded a small PDF to the Neon private bucket, downloaded and byte-compared the original, verified an HTTP byte-range response, then deleted the case and account.
 
 ### Known test-suite limitation
 
 A full 424-test SQLite regression run still has three failures in the legacy suite: two Gnani request-format expectations and one demo-documentation phrase assertion. Those same three failures also appeared on the original staging-code baseline. They are not persistence adapter failures. Do not describe the entire repository suite as fully green until those baseline failures are resolved.
 
-The live private bucket has been verified as available and empty. A real evidence upload/download has not yet been exercised against that bucket, so the live S3 data path should be treated as configured but not yet end-to-end validated with a stored case.
+The live private bucket has been verified as available and empty after the successful round-trip test. An independent post-run Neon query confirmed **0 users, 0 cases, and 0 evidence rows**; a separate object listing confirmed **0 bucket objects**. The staging S3 path is therefore end-to-end validated for upload, retrieval, byte-range reads, and API-driven deletion. The workflow source is `scripts/staging_storage_roundtrip.mjs`, invoked by `.github/workflows/shopvoice-storage-roundtrip.yml`.
 
 ## Staging safety
 
