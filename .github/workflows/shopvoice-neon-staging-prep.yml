@@ -8,8 +8,11 @@ on:
       - ".github/workflows/shopvoice-neon-staging-prep.yml"
       - "backend/database.py"
       - "backend/object_storage.py"
+      - "backend/main.py"
+      - "backend/voice_case_confirmation.py"
       - "tests/test_database_and_object_storage.py"
       - "tests/test_postgres_adapter_integration.py"
+      - "tests/test_voice_confirmation_persistence.py"
       - "requirements.txt"
   workflow_dispatch:
 
@@ -55,3 +58,7 @@ jobs:
       - name: Test SQLite remains the safe default
         run: |
           python -c "import os; os.environ.pop('BOLKE_DATABASE_BACKEND', None); from backend.database import connect_database; import tempfile; c=connect_database(tempfile.mktemp(suffix='.sqlite3')); c.execute('SELECT 1'); c.close()"
+      - name: Install Chromium for existing browser regressions
+        run: python -m playwright install --with-deps chromium
+      - name: Run complete existing backend and frontend regression suite (SQLite default)
+        run: python -m unittest discover -s tests -v
