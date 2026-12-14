@@ -7,8 +7,6 @@ on:
     paths:
       - ".github/workflows/shopvoice-staging-health-monitor.yml"
       - "scripts/staging_health_monitor.mjs"
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:
