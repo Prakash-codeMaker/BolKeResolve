@@ -1,0 +1,57 @@
+name: ShopVoice Neon persistence adapter tests
+
+on:
+  push:
+    branches:
+      - shopvoice-neon-staging-prep
+    paths:
+      - ".github/workflows/shopvoice-neon-staging-prep.yml"
+      - "backend/database.py"
+      - "backend/object_storage.py"
+      - "tests/test_database_and_object_storage.py"
+      - "tests/test_postgres_adapter_integration.py"
+      - "requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: bolkeresolve_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bolkeresolve_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-test.txt
+      - name: Test PostgreSQL SQL compatibility against PostgreSQL 17
+        env:
+          BOLKE_TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/bolkeresolve_test
+        run: python -m unittest discover -s tests -p "test_postgres_adapter_integration.py" -v
+      - name: Test backend adapters and private object storage
+        run: python -m unittest discover -s tests -p "test_database_and_object_storage.py" -v
+      - name: Test SQLite remains the safe default
+        run: |
+          python -c "import os; os.environ.pop('BOLKE_DATABASE_BACKEND', None); from backend.database import connect_database; import tempfile; c=connect_database(tempfile.mktemp(suffix='.sqlite3')); c.execute('SELECT 1'); c.close()"
