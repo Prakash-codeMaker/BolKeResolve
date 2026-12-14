@@ -78,15 +78,20 @@ class VoiceCaseConfirmationService:
     def __init__(self) -> None:
         self._gate = TransactionalConfirmationGate(receipt_ttl_seconds=self.FLOW_TTL_SECONDS)
         self._lock = threading.RLock()
-        data_dir = Path(os.getenv("BOLKE_DATA_DIR", str(Path(__file__).resolve().parents[1] / "runtime"))).expanduser()
-        self._db_path = data_dir / "voice-confirmation.sqlite3"
+        # Resolve configuration lazily: backend.main loads its .env after imports.
+        # Voice state shares the application's primary SQLite database so a protected
+        # case insert and one-time proof consumption can commit or roll back together.
+        self._db_path: Path | None = None
         self._fernet: Fernet | None = None
         self._mac_key: bytes | None = None
 
     def _ensure_storage(self) -> None:
         if self._fernet is not None and self._mac_key is not None:
             return
-        data_dir = self._db_path.parent
+        data_dir = Path(
+            os.getenv("BOLKE_DATA_DIR", str(Path(__file__).resolve().parents[1] / "runtime"))
+        ).expanduser().resolve()
+        self._db_path = data_dir / "bolkeresolve.sqlite3"
         try:
             data_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -162,8 +167,20 @@ class VoiceCaseConfirmationService:
             raise RuntimeError("Voice confirmation storage could not be initialised.") from exc
 
     @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
+    def _transaction(
+        self, connection: sqlite3.Connection | None = None,
+    ) -> Iterator[sqlite3.Connection]:
         self._ensure_storage()
+        if connection is not None:
+            # External connections are accepted only when they point at the same
+            # database file; callers own commit/rollback for their larger transaction.
+            rows = connection.execute("PRAGMA database_list").fetchall()
+            main_path = next((str(row[2]) for row in rows if str(row[1]) == "main"), "")
+            if not main_path or Path(main_path).resolve() != self._db_path:
+                raise RuntimeError("Voice confirmation must share the case database transaction.")
+            yield connection
+            return
+
         con = sqlite3.connect(self._db_path, timeout=10, isolation_level=None)
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA busy_timeout=10000")
@@ -320,7 +337,7 @@ class VoiceCaseConfirmationService:
             "transcript_digest": self._digest(clean),
             "issued_at": now,
         }
-        with self._lock, self._transaction() as con:
+        with self._lock, self._transaction(connection) as con:
             con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
             con.execute(
                 """
@@ -337,6 +354,7 @@ class VoiceCaseConfirmationService:
 
     def verify_transcription_attestation(
         self, token: str, transcript: str, *, owner_id: str, consume: bool = False,
+        connection: sqlite3.Connection | None = None,
     ) -> bool:
         if not token:
             return False
@@ -430,7 +448,7 @@ class VoiceCaseConfirmationService:
                 "message": "There are too many numeric details to confirm safely in one pass. Please shorten or split the story.",
             }
         now = time.time()
-        with self._lock, self._transaction() as con:
+        with self._lock, self._transaction(connection) as con:
             con.execute("DELETE FROM voice_confirmation_flows WHERE expires_at <= ?", (now,))
             active = con.execute("SELECT COUNT(*) FROM voice_confirmation_flows").fetchone()[0]
             if active >= self.MAX_ACTIVE_FLOWS:
@@ -529,6 +547,7 @@ class VoiceCaseConfirmationService:
     def verify_and_consume(
         self, confirmation_token: str, transcript: str, *, owner_id: str,
         form_amount: float | int | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> bool:
         if not confirmation_token:
             return False
@@ -560,10 +579,10 @@ class VoiceCaseConfirmationService:
                 return False
             for session_id, session in flow.sessions.items():
                 receipt = flow.receipts.get(session_id)
-                if not self._gate.consume_for_action(session, receipt):
+                if not self._gate.validate_for_action(session, receipt):
                     return False
-            # BEGIN IMMEDIATE plus deletion makes token consumption atomic across workers
-            # sharing this SQLite file. A replay cannot find the row.
+            # Deletion is committed with the protected case insert when the caller
+            # supplies its case-database connection. A rollback leaves both reusable.
             con.execute("DELETE FROM voice_confirmation_flows WHERE flow_id=?", (flow.flow_id,))
             return True
 
