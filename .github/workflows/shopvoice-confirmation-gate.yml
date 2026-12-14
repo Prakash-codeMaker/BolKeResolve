@@ -6,6 +6,7 @@ on:
       - shopvoice-commerce-synthetic-20261213
     paths:
       - ".github/workflows/shopvoice-confirmation-gate.yml"
+      - ".github/workflows/shopvoice-staging-smoke.yml"
       - "backend/main.py"
       - "backend/transactional_confirmation.py"
       - "backend/voice_case_confirmation.py"
