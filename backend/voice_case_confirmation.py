@@ -388,6 +388,64 @@ class VoiceCaseConfirmationService:
                 con.execute("DELETE FROM voice_transcription_attestations WHERE token_hash=?", (token_hash,))
             return True
 
+    def has_transcription_attestation(self, transcript: str, *, owner_id: str) -> bool:
+        """Detect a pending server-issued transcript proof without trusting a client flag."""
+        clean = (transcript or "").strip()
+        if len(clean) < 8:
+            return False
+        now = time.time()
+        owner_hash = self._owner_hash(owner_id)
+        expected_digest = self._digest(clean)
+        with self._lock, self._transaction() as con:
+            con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
+            rows = con.execute(
+                "SELECT payload_ciphertext FROM voice_transcription_attestations "
+                "WHERE owner_hash=? AND expires_at>?",
+                (owner_hash, now),
+            ).fetchall()
+            for row in rows:
+                payload = self._open(row["payload_ciphertext"])
+                if (
+                    payload.get("owner_id") == owner_id
+                    and hmac.compare_digest(str(payload.get("transcript_digest", "")), expected_digest)
+                ):
+                    return True
+        return False
+
+    def consume_matching_transcription_attestations(
+        self, transcript: str, *, owner_id: str,
+        connection: sqlite3.Connection | None = None,
+    ) -> bool:
+        """Consume all still-valid proofs for this exact transcript in the caller's transaction."""
+        clean = (transcript or "").strip()
+        if len(clean) < 8:
+            return False
+        now = time.time()
+        owner_hash = self._owner_hash(owner_id)
+        expected_digest = self._digest(clean)
+        with self._lock, self._transaction(connection) as con:
+            con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
+            rows = con.execute(
+                "SELECT token_hash, payload_ciphertext FROM voice_transcription_attestations "
+                "WHERE owner_hash=? AND expires_at>?",
+                (owner_hash, now),
+            ).fetchall()
+            matching = []
+            for row in rows:
+                payload = self._open(row["payload_ciphertext"])
+                if (
+                    payload.get("owner_id") == owner_id
+                    and hmac.compare_digest(str(payload.get("transcript_digest", "")), expected_digest)
+                ):
+                    matching.append(str(row["token_hash"]))
+            if not matching:
+                return False
+            con.executemany(
+                "DELETE FROM voice_transcription_attestations WHERE token_hash=?",
+                [(token_hash,) for token_hash in matching],
+            )
+            return True
+
     def _extract_candidates(self, transcript: str) -> list[tuple[SlotType, str]]:
         text = (transcript or "").strip()
         if not text:
