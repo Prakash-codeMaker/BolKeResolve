@@ -1,0 +1,33 @@
+name: ShopVoice staging private-evidence storage round-trip
+
+on:
+  push:
+    branches:
+      - shopvoice-commerce-synthetic-20261213
+    paths:
+      - ".github/workflows/shopvoice-storage-roundtrip.yml"
+      - "scripts/staging_storage_roundtrip.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopvoice-storage-roundtrip-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  private-evidence-roundtrip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify isolated staging evidence storage end to end
+        env:
+          STAGING_URL: https://bolkeresolve-shopvoice-staging.onrender.com
+        run: node scripts/staging_storage_roundtrip.mjs
