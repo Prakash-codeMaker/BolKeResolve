@@ -1,5 +1,6 @@
 """Persistence and concurrency tests for encrypted voice confirmation state."""
 import os
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -74,6 +75,58 @@ class VoiceConfirmationPersistenceTests(unittest.TestCase):
                 proof, TRANSCRIPT, owner_id=self.owner, consume=True
             )
         )
+
+    def test_case_database_transaction_rolls_back_both_one_time_proofs(self):
+        proof = self.first.issue_transcription_attestation(TRANSCRIPT, owner_id=self.owner)
+        prepared = self.first.prepare(TRANSCRIPT, owner_id=self.owner)
+        confirmation = ""
+        for slot in prepared["slots"]:
+            result = self.second.respond(
+                prepared["flow_id"], slot["session_id"], confirmed=True, owner_id=self.owner
+            )
+            if result.get("ready"):
+                confirmation = result["confirmation_token"]
+        self.assertTrue(confirmation)
+
+        connection = sqlite3.connect(self.first._db_path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            self.assertTrue(self.second.verify_and_consume(
+                confirmation, TRANSCRIPT, owner_id=self.owner, form_amount=850, connection=connection
+            ))
+            self.assertTrue(self.second.verify_transcription_attestation(
+                proof, TRANSCRIPT, owner_id=self.owner, consume=True, connection=connection
+            ))
+        finally:
+            connection.rollback()
+            connection.close()
+
+        # Simulate a case INSERT/COMMIT failure: the same proofs remain available.
+        self.assertTrue(self.first.verify_and_consume(
+            confirmation, TRANSCRIPT, owner_id=self.owner, form_amount=850
+        ))
+        self.assertTrue(self.first.verify_transcription_attestation(
+            proof, TRANSCRIPT, owner_id=self.owner, consume=True
+        ))
+
+    def test_database_path_is_resolved_after_service_construction(self):
+        late_dir = tempfile.TemporaryDirectory(prefix="bolke-late-config-")
+        previous = os.environ.get("BOLKE_DATA_DIR")
+        try:
+            service = VoiceCaseConfirmationService()
+            os.environ["BOLKE_DATA_DIR"] = late_dir.name
+            service.issue_transcription_attestation(TRANSCRIPT, owner_id=self.owner)
+            self.assertEqual(
+                Path(service._db_path).resolve(),
+                (Path(late_dir.name) / "bolkeresolve.sqlite3").resolve(),
+            )
+        finally:
+            if previous is None:
+                os.environ.pop("BOLKE_DATA_DIR", None)
+            else:
+                os.environ["BOLKE_DATA_DIR"] = previous
+            late_dir.cleanup()
 
 
 if __name__ == "__main__":
