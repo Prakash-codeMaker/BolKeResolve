@@ -207,3 +207,9 @@ html{scroll-padding-top:90px}
 .voice-confirmation-actions .button{font-size:.82rem}
 .voice-confirmation-ready{display:inline-flex;align-items:center;gap:.4rem;margin-top:.55rem;padding:.42rem .65rem;border-radius:999px;background:#e2f2e6;color:#245a36;font-size:.8rem;font-weight:700}
 @media(max-width:640px){.voice-confirmation-item{align-items:stretch;flex-direction:column}.voice-confirmation-item .button{width:100%}.voice-confirmation-panel{padding:.9rem}}
+
+/* A visible guardrail for the ephemeral public staging deployment. */
+.staging-data-warning{position:relative;z-index:1000;padding:.7rem 1rem;text-align:center;background:#fff2d6;color:#68430d;border-bottom:1px solid #e9c77c;font-size:.86rem;line-height:1.45}
+.staging-data-warning strong{font-weight:800;letter-spacing:.015em}
+.staging-data-warning[hidden]{display:none}
+@media(max-width:640px){.staging-data-warning{padding:.65rem .8rem;font-size:.78rem}}
