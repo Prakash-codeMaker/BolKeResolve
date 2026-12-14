@@ -4013,7 +4013,20 @@ def list_cases():
 @app.post("/api/cases", status_code=201)
 def create_case(request: CaseCreate, http_request: Request):
     validate_payment_date(request.payment_date)
-    voice_owner = _voice_confirmation_owner(http_request) if request.voice_input else ""
+    voice_owner = _voice_confirmation_owner(http_request)
+    voice_storage_ready = voice_case_confirmation_service.storage_ready()
+    if request.voice_input and not voice_storage_ready:
+        raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.")
+    matching_voice_proof = False
+    if voice_storage_ready:
+        try:
+            matching_voice_proof = voice_case_confirmation_service.has_transcription_attestation(
+                request.description, owner_id=voice_owner
+            )
+        except RuntimeError as exc:
+            if request.voice_input:
+                raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
+    voice_originated = bool(request.voice_input or matching_voice_proof)
     if request.language_code not in LANGUAGES:
         raise HTTPException(status_code=400, detail="Choose a supported language code.")
     case_id = safe_case_id()
@@ -4039,7 +4052,7 @@ def create_case(request: CaseCreate, http_request: Request):
         # One SQLite write transaction now covers proof consumption and case creation.
         # If validation or any later insert fails, both one-time tokens are restored.
         con.execute("BEGIN IMMEDIATE")
-        if request.voice_input:
+        if voice_originated:
             try:
                 if voice_case_confirmation_service.requires_confirmation(request.description):
                     accepted = voice_case_confirmation_service.verify_and_consume(
@@ -4054,10 +4067,18 @@ def create_case(request: CaseCreate, http_request: Request):
                             status_code=409,
                             detail="Confirm the amount and any order or transaction ID read back from your recording before saving this case. If you edited the story, review the new details first.",
                         )
-                provenance_consumed = voice_case_confirmation_service.verify_transcription_attestation(
-                    request.voice_transcription_attestation, request.description,
-                    owner_id=voice_owner, consume=True, connection=con,
-                )
+                if request.voice_input:
+                    provenance_consumed = voice_case_confirmation_service.verify_transcription_attestation(
+                        request.voice_transcription_attestation, request.description,
+                        owner_id=voice_owner, consume=True, connection=con,
+                    )
+                else:
+                    # A browser flag is never proof of source. If this exact text has
+                    # an outstanding server-issued STT attestation, enforce voice
+                    # read-back even when a hostile client labels it as typed.
+                    provenance_consumed = voice_case_confirmation_service.consume_matching_transcription_attestations(
+                        request.description, owner_id=voice_owner, connection=con
+                    )
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail="Secure voice confirmation storage is unavailable.") from exc
             if not provenance_consumed:
