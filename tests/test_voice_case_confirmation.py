@@ -129,6 +129,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertIn("voice_input_configured", data)
 
     def test_health_hides_voice_when_authentication_is_required(self):
+        self.client.cookies.delete("bolke_session")
         with (
             patch("backend.main.AUTH_REQUIRED", True),
             patch("backend.main.lookup_session_user", return_value=None),
@@ -144,6 +145,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertFalse(data["voice_input_configured"])
 
     def test_health_enables_voice_for_signed_in_user_or_public_voice_opt_in(self):
+        self.client.cookies.set("bolke_session", "mock-auth-session")
         with (
             patch("backend.main.AUTH_REQUIRED", True),
             patch("backend.main.lookup_session_user", return_value="user-123"),
@@ -226,7 +228,7 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
             json=self._case_payload(voice=True, attestation=""),
         )
         self.assertEqual(response.status_code, 409)
-        self.assertIn("Confirm the amount", response.json()["detail"])
+        self.assertIn("voice transcript proof", response.json()["detail"])
 
     def test_voice_transcript_cannot_bypass_readback_by_omitting_client_flag(self):
         token, _ = self._prepare_and_confirm()
