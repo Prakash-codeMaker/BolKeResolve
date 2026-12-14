@@ -146,3 +146,14 @@ def connect_database(path: str | Path, *, timeout: int = 10):
     connection = psycopg.connect(**options, row_factory=hybrid_row_factory,
                                  connect_timeout=timeout, prepare_threshold=0)
     return PostgresCompatConnection(connection)
+
+
+def is_integrity_error(error: BaseException) -> bool:
+    """Recognise unique/foreign-key violations from either supported DB driver."""
+    if isinstance(error, sqlite3.IntegrityError):
+        return True
+    try:
+        import psycopg
+    except ImportError:
+        return False
+    return isinstance(error, psycopg.IntegrityError)
