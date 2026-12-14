@@ -161,9 +161,10 @@ try {
   const rangeBytes = Buffer.from(await range.arrayBuffer());
   assert(rangeBytes.equals(pdfBytes.subarray(0, 8)), "Evidence byte-range response did not match the requested bytes.");
 
+  const deletedCaseId = caseId;
   await deleteCase();
   const afterDelete = await fetchWithTimeout(
-    `${baseUrl}/api/cases/${encodeURIComponent(caseId || "BR-00000000")}/evidence/${encodeURIComponent(evidenceId)}`,
+    `${baseUrl}/api/cases/${encodeURIComponent(deletedCaseId)}/evidence/${encodeURIComponent(evidenceId)}`,
     { headers: { cookie } },
   );
   assert(afterDelete.status === 404, `Deleted evidence should be unavailable; got HTTP ${afterDelete.status}.`);
