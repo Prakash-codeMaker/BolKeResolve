@@ -68,10 +68,11 @@ Neon references: [Backup & restore](https://neon.com/docs/guides/backup-restore)
 
 ## Monitoring and database observations
 
-- A read-only GitHub Actions monitor is installed at `.github/workflows/shopvoice-staging-health-monitor.yml` and runs every six hours (UTC), on monitoring-script changes, and via manual workflow dispatch.
+- A read-only GitHub Actions monitor is installed at `.github/workflows/shopvoice-staging-health-monitor.yml`; it runs when its script/workflow changes and supports manual dispatch. Its latest run passed: [GitHub Actions run 49219685837](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/49219685837).
+- A separate saved **ShopVoice staging watch** runs every six hours in Asia/Kolkata and performs read-only GET checks of the same public health/config/case/homepage endpoints. It is configured to notify only on failures, regressions, or material recovery.
 - It checks the live health and config endpoints, PostgreSQL readiness, encrypted voice-confirmation storage, required authentication, anonymous `/api/cases` returning `401`, the staging-only warning marker, and disabled voice/provider configuration. It makes no writes and requires no credentials.
 - Monitoring workflow source: `scripts/staging_health_monitor.mjs`.
-- Its first run passed: [GitHub Actions run 49219428015](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/49219428015).
+- The initial and follow-up read-only monitor runs passed: [run 49219428015](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/49219428015) and [run 49219685837](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/49219685837).
 - A read-only Neon diagnostic pass found 35 tables, no currently held locks, and no query running longer than five minutes. Table sizes remain small (largest observed table: `cases`, 32 kB). Autovacuum was not expected to run at the current small row volume.
 
 The six-hour monitor is a basic availability/configuration guard, not an on-call alerting service or a full storage probe. Configure GitHub Actions failure notifications in the account settings used to maintain this repository.
