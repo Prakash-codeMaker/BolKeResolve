@@ -16,6 +16,7 @@ import smtplib
 import ssl
 import sqlite3
 import time
+import tempfile
 import zipfile
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
@@ -49,6 +50,7 @@ from backend.commitments import extract_commitment_candidate, evaluate_commitmen
 from backend.security import scrub_sensitive_text
 from backend.voice_case_confirmation import voice_case_confirmation_service
 from backend.database import connect_database, is_integrity_error
+from backend.object_storage import create_evidence_storage
 from backend import agent_assist
 from backend.adaptive_workflow import build_adaptive_workflow, extract_workflow_facts
 from backend.reconciliation import parse_reconciliation_csv, MAX_CSV_BYTES
@@ -67,6 +69,23 @@ UPLOAD_DIR = DATA_DIR / "evidence"
 DB_PATH = DATA_DIR / "bolkeresolve.sqlite3"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+EVIDENCE_STORAGE = create_evidence_storage(UPLOAD_DIR)
+
+
+def save_evidence_file(stored_name: str, content: bytes, mime_type: str) -> None:
+    EVIDENCE_STORAGE.save(stored_name, content, content_type=mime_type)
+
+
+def read_evidence_file(stored_name: str) -> bytes:
+    return EVIDENCE_STORAGE.read(stored_name)
+
+
+def evidence_file_exists(stored_name: str) -> bool:
+    return EVIDENCE_STORAGE.exists(stored_name)
+
+
+def delete_evidence_file(stored_name: str) -> None:
+    EVIDENCE_STORAGE.delete(stored_name)
 
 DEPLOYMENT_ENV = os.getenv("BOLKE_ENV", "development").strip().lower()
 AUTH_REQUIRED = DEPLOYMENT_ENV == "production" or os.getenv("BOLKE_AUTH_REQUIRED", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -2271,7 +2290,7 @@ def delete_account(payload: AccountDeleteRequest, response: Response) -> dict:
         safe_name = Path(name).name
         if safe_name == name and safe_name not in {"", ".", ".."}:
             try:
-                (UPLOAD_DIR / safe_name).unlink(missing_ok=True)
+                delete_evidence_file(safe_name)
             except OSError:
                 cleanup_pending += 1
                 logger.warning("Account deletion left an evidence file for operator cleanup")
@@ -3440,7 +3459,7 @@ def attach_shared_intake(body: SharedIntakeAttachRequest, x_share_intake_token: 
     normalized_id = body.case_id.strip().upper()
     include_context = body.include_context
     fernet = share_intake_fernet()
-    stored_path: Path | None = None
+    stored_name = ""
     with get_db() as con:
         row = _shared_intake_row(con, token)
         require_case_access(con, normalized_id)
@@ -3470,8 +3489,7 @@ def attach_shared_intake(body: SharedIntakeAttachRequest, x_share_intake_token: 
             if file_bytes:
                 evidence_id = uuid.uuid4().hex
                 stored_name = evidence_id + ext
-                stored_path = UPLOAD_DIR / stored_name
-                stored_path.write_bytes(file_bytes)
+                save_evidence_file(stored_name, file_bytes, mime)
                 safe_name = scrub_sensitive_text(filename).text[:180] or "shared-file"
                 con.execute(
                     "INSERT INTO evidence (evidence_id, case_id, original_name, stored_name, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -3495,10 +3513,10 @@ def attach_shared_intake(body: SharedIntakeAttachRequest, x_share_intake_token: 
             con.execute("UPDATE pending_share_intakes SET title_ciphertext='',text_ciphertext='',url_ciphertext='',filename_ciphertext='',mime_type='',file_ciphertext=NULL,size_bytes=0,consumed_at=? WHERE token_hash=?", (created, hashlib.sha256(token.encode("utf-8")).hexdigest()))
             result = case_bundle(con, normalized_id)
         except Exception:
-            if stored_path and stored_path.exists():
+            if stored_name:
                 try:
-                    stored_path.unlink()
-                except OSError:
+                    delete_evidence_file(stored_name)
+                except Exception:
                     logger.warning("Unable to clean up a staged share file after a failed attach")
             raise
     return {"ok": True, "attached": True, "evidence_id": evidence_id or None, "case": result, "raw_share_content_retained": False}
@@ -4249,7 +4267,7 @@ def delete_case(case_id: str):
         safe_name = Path(name).name
         if safe_name == name and safe_name not in {"", ".", ".."}:
             try:
-                (UPLOAD_DIR / safe_name).unlink(missing_ok=True)
+                delete_evidence_file(safe_name)
             except OSError:
                 # Orphan cleanup can be handled by a scheduled maintenance task; never
                 # make the already-committed case deletion appear to have failed.
@@ -5279,7 +5297,7 @@ async def analyze_live_room_evidence(case_id: str, evidence_id: str, request: Li
         stored_name = Path(row["stored_name"]).name
         if stored_name != row["stored_name"] or stored_name in {"", ".", ".."}:
             raise HTTPException(status_code=400, detail="The evidence file reference is invalid.")
-        evidence_path = UPLOAD_DIR / stored_name
+        evidence_bytes = read_evidence_file(stored_name)
         case_language = case_row["language_code"]
         context_parts = [str(case_row["description"] or "")]
         if case_row["merchant"]:
@@ -5292,12 +5310,12 @@ async def analyze_live_room_evidence(case_id: str, evidence_id: str, request: Li
             context_parts.append("Payment status candidate: " + str(case_row["payment_status"]))
         context_parts.extend(str(turn["message"] or "")[:600] for turn in reversed(user_turns))
         case_context = "\n".join(part for part in context_parts if part)[-3000:]
-    if not evidence_path.exists():
+    if not evidence_bytes:
         raise HTTPException(status_code=404, detail="The original evidence file is missing from storage.")
-    if evidence_path.stat().st_size > MAX_EVIDENCE_BYTES:
+    if len(evidence_bytes) > MAX_EVIDENCE_BYTES:
         raise HTTPException(status_code=413, detail="This image is too large for visual analysis. Upload an image under 8 MB.")
     try:
-        with Image.open(evidence_path) as source_image:
+        with Image.open(io.BytesIO(evidence_bytes)) as source_image:
             image = ImageOps.exif_transpose(source_image).convert("RGB")
             image.thumbnail((1800, 1800))
             buffer = io.BytesIO()
@@ -5732,7 +5750,7 @@ async def upload_evidence(
             raise HTTPException(status_code=413, detail="Evidence storage for a case is limited to 40 MB in this prototype.")
         evidence_id = uuid.uuid4().hex
         stored_name = evidence_id + ext
-        (UPLOAD_DIR / stored_name).write_bytes(content)
+        save_evidence_file(stored_name, content, mime)
         created = now_iso()
         submitted_name = (file.filename or "evidence").replace("\\", "/").split("/")[-1]
         original_name = scrub_sensitive_text(submitted_name).text[:180]
@@ -5950,9 +5968,12 @@ def review_uploaded_evidence(case_id: str, evidence_id: str):
         stored_name = Path(evidence["stored_name"]).name
         if stored_name != evidence["stored_name"] or stored_name in {"", ".", ".."}:
             raise HTTPException(status_code=400, detail="The evidence file reference is invalid.")
-        stored_path = UPLOAD_DIR / stored_name
+        evidence_bytes = read_evidence_file(stored_name)
     try:
-        extracted = extract_evidence_text(stored_path, str(evidence["mime_type"]))
+        with tempfile.TemporaryDirectory(prefix="bolke-evidence-review-") as temp_dir:
+            temp_path = Path(temp_dir) / stored_name
+            temp_path.write_bytes(evidence_bytes)
+            extracted = extract_evidence_text(temp_path, str(evidence["mime_type"]))
     except EvidenceExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # keep parser failures private and non-fatal
@@ -6638,15 +6659,15 @@ def download_case_evidence_bundle(
         for index, row in enumerate(rows, start=1):
             if str(row["evidence_id"]) not in selected_ids:
                 continue
-            stored_path = UPLOAD_DIR / Path(row["stored_name"]).name
+            stored_name = Path(row["stored_name"]).name
             safe_name = _safe_evidence_export_name(export_text(row["original_name"]))
             kind = "Photos" if str(row["mime_type"]).startswith("image/") else "Audio" if str(row["mime_type"]).startswith("audio/") else "Video" if str(row["mime_type"]).startswith("video/") else "Documents"
             archive_path = f"03-Original-Evidence/{kind}/E-{index:03d}-{safe_name}"
-            if not stored_path.is_file():
+            if not evidence_file_exists(stored_name):
                 manifest_items.append({"exhibit_id": f"E-{index:03d}", "evidence_id": row["evidence_id"], "filename": row["original_name"], "missing_file": True, "included": False})
                 evidence_index_rows.append([f"E-{index:03d}", row["evidence_id"], row["original_name"], row["mime_type"], row["size_bytes"], row["created_at"], row["capture_source"], row["scan_status"], "Missing from storage"])
                 continue
-            file_bytes = stored_path.read_bytes()
+            file_bytes = read_evidence_file(stored_name)
             actual_hash = hashlib.sha256(file_bytes).hexdigest()
             manifest_item = {
                 "exhibit_id": f"E-{index:03d}", "evidence_id": row["evidence_id"], "archive_path": archive_path,
@@ -6767,15 +6788,25 @@ def fetch_evidence(case_id: str, evidence_id: str, inline: bool = False):
             record_audit_event(con, event_type, case_id=case_id.upper(), target_type="evidence", target_id=evidence_id, metadata={"inline": bool(inline), "mime_type": row["mime_type"]})
     if not row:
         raise HTTPException(status_code=404, detail="Evidence not found")
-    path = UPLOAD_DIR / row["stored_name"]
-    if not path.is_file():
+    stored_name = Path(row["stored_name"]).name
+    if stored_name != row["stored_name"] or stored_name in {"", ".", ".."}:
+        raise HTTPException(status_code=400, detail="The evidence file reference is invalid.")
+    if not evidence_file_exists(stored_name):
         raise HTTPException(status_code=404, detail="Evidence file is missing")
-    return FileResponse(
-        path,
+    try:
+        payload = read_evidence_file(stored_name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Evidence file is missing")
+    disposition = "inline" if inline else "attachment"
+    safe_filename = quote(str(row["original_name"] or "evidence"), safe="")
+    return Response(
+        content=payload,
         media_type=row["mime_type"],
-        filename=row["original_name"],
-        content_disposition_type="inline" if inline else "attachment",
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{safe_filename}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
