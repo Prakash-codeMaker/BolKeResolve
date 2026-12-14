@@ -3700,9 +3700,11 @@ async def transcribe_audio(
     provider_language = "indic-auto" if auto_mode else requested_language
     request_id = "bk-" + uuid.uuid4().hex[:20]
     files = {"audio_file": (Path(audio_file.filename or "recording.wav").name, content, audio_file.content_type or "audio/wav")}
-    # Code-mix mode keeps English words in Latin script when people switch between
-    # English and Indian languages. Prisma v2.5 continues to receive transcribe.
-    output_format = "codemix" if provider_model == "prisma-v3.0" else "transcribe"
+    # This app confirms and extracts amounts / reference IDs. Prisma v3.0's
+    # "transcribe" mode enables inverse text normalisation and writes numeric
+    # amounts as digits/currency symbols. "codemix" and "verbatim" spell numbers
+    # out, which is less reliable for transactional slot extraction.
+    output_format = "transcribe"
     data = {"language_code": provider_language, "model": provider_model, "format": output_format}
     headers = {"X-API-Key-ID": key, "X-API-Request-ID": request_id}
     try:
