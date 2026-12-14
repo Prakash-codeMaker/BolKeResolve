@@ -29,10 +29,10 @@ def claim_reminder(case_id: str, followup_stamp: str) -> bool:
     stamp = app_service.now_iso()
     with app_service.get_db() as con:
         con.execute("BEGIN IMMEDIATE")
-        followup = con.execute(
-            "SELECT updated_at, completed, reminder_sent_for FROM case_followups WHERE case_id=?",
-            (case_id,),
-        ).fetchone()
+        followup_query = "SELECT updated_at, completed, reminder_sent_for FROM case_followups WHERE case_id=?"
+        if getattr(con, "is_postgres", False):
+            followup_query += " FOR UPDATE"
+        followup = con.execute(followup_query, (case_id,)).fetchone()
         if not followup or followup["updated_at"] != followup_stamp or followup["completed"] or followup["reminder_sent_for"] == followup_stamp:
             return False
         claim = con.execute(
