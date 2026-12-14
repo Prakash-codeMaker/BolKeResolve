@@ -76,20 +76,19 @@ The Neon storage credential is scoped only to `storage:read` and `storage:write`
 - The live `/api/cases` endpoint returns HTTP `401` without a session.
 - The live `/api/config` reports `environment=staging` and `guided_voice_enabled=false`.
 - The live private-evidence round-trip workflow passed (`49217499396`): it registered a disposable staging account, created a synthetic case, uploaded a small PDF to the Neon private bucket, downloaded and byte-compared the original, verified an HTTP byte-range response, then deleted the case and account.
+- The expanded staging security workflow passed (`49217960750`): two disposable accounts each created a case and private evidence file; cross-tenant case/evidence reads and cross-tenant case deletion were rejected with `404`, while each owner retained access to their own case.
+- The same security run confirmed anonymous private-case access returns `401`, missing and hostile `Origin` mutation requests return `403`, malformed PDF signatures return `400`, and unsatisfiable evidence ranges return `416` with `Content-Range`.
+- Both tenant accounts, their cases, and their evidence objects were deleted by the workflow's cleanup path. Independent post-run checks again confirmed **0 users, 0 cases, 0 evidence rows, and 0 bucket objects**.
 
 ### Known test-suite limitation
 
 A full 424-test SQLite regression run still has three failures in the legacy suite: two Gnani request-format expectations and one demo-documentation phrase assertion. Those same three failures also appeared on the original staging-code baseline. They are not persistence adapter failures. Do not describe the entire repository suite as fully green until those baseline failures are resolved.
 
-The live private bucket has been verified as available and empty after the successful round-trip test. An independent post-run Neon query confirmed **0 users, 0 cases, and 0 evidence rows**; a separate object listing confirmed **0 bucket objects**. The staging S3 path is therefore end-to-end validated for upload, retrieval, byte-range reads, and API-driven deletion. The workflow source is `scripts/staging_storage_roundtrip.mjs`, invoked by `.github/workflows/shopvoice-storage-roundtrip.yml`.
+The live private bucket has been verified as available and empty after the successful round-trip test. An independent post-run Neon query confirmed **0 users, 0 cases, and 0 evidence rows**; a separate object listing confirmed **0 bucket objects**. The staging S3 path is therefore end-to-end validated for upload, retrieval, byte-range reads, and API-driven deletion. The workflow source is `scripts/staging_storage_roundtrip.mjs`, invoked by `.github/workflows/shopvoice-storage-roundtrip.yml`. The same workflow runs `scripts/staging_tenant_isolation.mjs` to cover tenant isolation, CSRF/Origin rejection, malformed-file handling, and invalid-range behavior.
 
 ## Staging safety
 
-The deployed page shows a staging-only notice:
-
-> STAGING ENVIRONMENT — SYNTHETIC DATA ONLY.
-
-The notice explains that this environment uses a dedicated test database and private evidence bucket, that voice input is disabled, and that staging records may be cleared during testing. Do not enter real payment, contact, or identity details.
+The staging HTML contains the staging-only notice marker `STAGING ENVIRONMENT — SYNTHETIC DATA ONLY`. The browser configuration loader makes the notice visible when `/api/config` reports `environment=staging`; the post-deploy smoke workflow checks both the HTML marker and staging config. The notice explains that staging uses a dedicated test database and private evidence bucket, voice input is disabled, and records may be cleared during testing. Do not enter real payment, contact, or identity details.
 
 Current health/configuration confirms:
 
