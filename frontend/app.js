@@ -495,6 +495,7 @@ async function loadHealth(){
       attribution.hidden=voiceInputAvailable;
       if(voiceInputAvailable)attribution.textContent='Voice transcription is ready. Review the transcript and numeric read-backs before saving.';
       else if(!h.voice_provider_configured)attribution.textContent='Voice transcription is not configured on this server. You can type your story instead.';
+      else if(h.voice_access_allowed===false)attribution.textContent='Sign in to use voice input. You can still type your story now.';
       else if(!h.voice_confirmation_storage_ready)attribution.textContent='Secure voice confirmation storage is not configured. Ask the operator to set the stable encryption key; typing remains available.';
       else attribution.textContent='Voice transcription is temporarily unavailable. You can type your story instead.';
     }
