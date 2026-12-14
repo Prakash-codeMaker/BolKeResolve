@@ -13,6 +13,7 @@ on:
       - "tests/test_database_and_object_storage.py"
       - "tests/test_postgres_adapter_integration.py"
       - "tests/test_voice_confirmation_persistence.py"
+      - "tests/test_live_resolution_room.py"
       - "scripts/send_whatsapp_reminders.py"
       - "requirements.txt"
   workflow_dispatch:
@@ -61,5 +62,5 @@ jobs:
           python -c "import os; os.environ.pop('BOLKE_DATABASE_BACKEND', None); from backend.database import connect_database; import tempfile; c=connect_database(tempfile.mktemp(suffix='.sqlite3')); c.execute('SELECT 1'); c.close()"
       - name: Install Chromium for existing browser regressions
         run: python -m playwright install --with-deps chromium
-      - name: Run complete existing backend and frontend regression suite (SQLite default)
+      - name: Run complete existing backend and frontend regression suite including evidence ranges (SQLite default)
         run: python -m unittest discover -s tests -v
