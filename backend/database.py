@@ -140,9 +140,13 @@ def connect_database(path: str | Path, *, timeout: int = 10):
     except ImportError as exc:
         raise RuntimeError("Install psycopg[binary] to use PostgreSQL storage.") from exc
     options = conninfo_to_dict(database_url)
-    if options.get("sslmode", "").lower() in {"disable", "allow", "prefer"}:
-        raise RuntimeError("PostgreSQL connections must verify TLS (sslmode=require or verify-full).")
-    options.setdefault("sslmode", "require")
+    host = str(options.get("host", "")).split(",")[0].strip().lower()
+    is_loopback = host in {"localhost", "127.0.0.1", "::1"}
+    sslmode = str(options.get("sslmode", "")).strip().lower()
+    if sslmode in {"disable", "allow", "prefer"} and not is_loopback:
+        raise RuntimeError("Remote PostgreSQL connections must verify TLS (sslmode=require or verify-full).")
+    if not sslmode:
+        options["sslmode"] = "prefer" if is_loopback else "require"
     connection = psycopg.connect(**options, row_factory=hybrid_row_factory,
                                  connect_timeout=timeout, prepare_threshold=0)
     return PostgresCompatConnection(connection)
