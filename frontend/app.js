@@ -48,7 +48,7 @@ let liveRoomLastAssistantSignature='';
 let liveRoomMultilingualAvailable=false, liveRoomVisionAvailable=false, liveRoomAiConsent=false, liveRoomCaseAIAvailable=false, liveRoomCaseAIConsent=false, liveRoomGuidanceOverride=null, liveRoomPendingAiAnalysisId='';
 let liveRoomEvidenceFilter='all', liveRoomPendingChecklistKey='', liveRoomSupportDraftEdited='';
 let recordingBuffers=[], recordingRate=16000, recordingStartedAt=0, recordingTimer=null, recording=false, toastTimer=null;
-let voiceInputActive=false, voiceTranscriptionAttestation='', voiceTranscriptionTranscript='', voiceConfirmationFlowId='', voiceConfirmationToken='', voiceConfirmationTranscript='', voiceConfirmationPending=[], voiceConfirmationBlocked=false;
+let voiceInputAvailable=false, voiceInputActive=false, voiceTranscriptionAttestation='', voiceTranscriptionTranscript='', voiceConfirmationFlowId='', voiceConfirmationToken='', voiceConfirmationTranscript='', voiceConfirmationPending=[], voiceConfirmationBlocked=false;
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeHttpsUrl(value){try{const url=new URL(String(value||''));return url.protocol==='https:'?url.href:'';}catch(_){return '';}}
 function prettyDate(v){if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});}
@@ -482,11 +482,34 @@ async function runSampleDemo(){
 $('#runSampleDemoButton')?.addEventListener('click',runSampleDemo);
 // The default scenario is selected, so show its first-pass result immediately.
 if($('#sampleDemoResult'))runSampleDemo();
-async function loadHealth(){try{const h=await api('/api/health');$('#recordState').textContent=h.voice_input_configured?'Voice is ready when you are':'Voice is unavailable right now';const status=$('#serviceSummary');if(status)status.textContent=h.voice_input_configured?'Voice input available':'Typing is available';const attribution=$('#gnaniModelAttribution');if(attribution){attribution.hidden=!h.voice_input_configured;attribution.textContent=h.voice_input_configured?'Gnani AI voice transcription is configured. Live automatic language detection uses Prisma v3.0; review the transcript before saving.':'Voice transcription is not configured in this environment.';}}catch(_){$('#recordState').textContent='Ready when you are';const attribution=$('#gnaniModelAttribution');if(attribution){attribution.hidden=false;attribution.textContent='Voice-provider status could not be checked. Type your story or check configuration before recording.';}}}
+async function loadHealth(){
+  try{
+    const h=await api('/api/health');
+    voiceInputAvailable=!!h.voice_input_configured;
+    const recordButton=$('#recordButton');
+    if(recordButton)recordButton.disabled=!voiceInputAvailable;
+    $('#recordState').textContent=voiceInputAvailable?'Voice is ready when you are':'Voice is unavailable right now';
+    const status=$('#serviceSummary');if(status)status.textContent=voiceInputAvailable?'Voice input available':'Typing is available';
+    const attribution=$('#gnaniModelAttribution');
+    if(attribution){
+      attribution.hidden=voiceInputAvailable;
+      if(voiceInputAvailable)attribution.textContent='Voice transcription is ready. Review the transcript and numeric read-backs before saving.';
+      else if(!h.voice_provider_configured)attribution.textContent='Voice transcription is not configured on this server. You can type your story instead.';
+      else if(!h.voice_confirmation_storage_ready)attribution.textContent='Secure voice confirmation storage is not configured. Ask the operator to set the stable encryption key; typing remains available.';
+      else attribution.textContent='Voice transcription is temporarily unavailable. You can type your story instead.';
+    }
+  }catch(_){
+    voiceInputAvailable=false;
+    const recordButton=$('#recordButton');if(recordButton)recordButton.disabled=true;
+    $('#recordState').textContent='Voice readiness could not be checked';
+    const attribution=$('#gnaniModelAttribution');
+    if(attribution){attribution.hidden=false;attribution.textContent='Voice readiness could not be checked. Type your story or refresh the page before recording.';}
+  }
+}
 function setVoiceFeedback(msg,isError=false){const b=$('#voiceFeedback');b.textContent=msg;b.classList.toggle('error',isError);b.hidden=false;}
 function formatDuration(sec){sec=Math.max(0,Math.floor(sec));return `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;}
 function updateRecordingTimer(){const sec=(Date.now()-recordingStartedAt)/1000;$('#recordTimer').textContent=`${formatDuration(sec)} / 01:00`;if(sec>=60)stopRecording();}
-async function startRecording(){if(!navigator.mediaDevices?.getUserMedia){setVoiceFeedback('Microphone recording is unavailable here. Open the app on http://127.0.0.1:8000 or type your complaint.',true);return;}try{mediaStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});const Ctx=window.AudioContext||window.webkitAudioContext;audioContext=new Ctx({sampleRate:16000});await audioContext.resume();recordingRate=audioContext.sampleRate;audioSourceNode=audioContext.createMediaStreamSource(mediaStream);processorNode=audioContext.createScriptProcessor(4096,1,1);gainNode=audioContext.createGain();gainNode.gain.value=0;recordingBuffers=[];processorNode.onaudioprocess=e=>{if(recording)recordingBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));};audioSourceNode.connect(processorNode);processorNode.connect(gainNode);gainNode.connect(audioContext.destination);recording=true;recordingStartedAt=Date.now();$('#recordButton').classList.add('recording');$('#recordIcon').textContent='■';$('#recordLabel').textContent='Stop and transcribe';$('#recordState').textContent='Listening… speak naturally';$('#waveBars').classList.add('active');$('#voiceFeedback').hidden=true;recordingTimer=setInterval(updateRecordingTimer,250);setVoiceFeedback('Recording on this device. Audio is sent for transcription only after you stop recording.');}catch(err){cleanupRecording();setVoiceFeedback('We couldn’t start the microphone. Check browser microphone permission or type your complaint instead.',true);}}
+async function startRecording(){if(!voiceInputAvailable){setVoiceFeedback('Voice input is not ready on this server. You can type your complaint instead.',true);return;}if(!navigator.mediaDevices?.getUserMedia){setVoiceFeedback('Microphone recording is unavailable here. Open the app on http://127.0.0.1:8000 or type your complaint.',true);return;}try{mediaStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});const Ctx=window.AudioContext||window.webkitAudioContext;audioContext=new Ctx({sampleRate:16000});await audioContext.resume();recordingRate=audioContext.sampleRate;audioSourceNode=audioContext.createMediaStreamSource(mediaStream);processorNode=audioContext.createScriptProcessor(4096,1,1);gainNode=audioContext.createGain();gainNode.gain.value=0;recordingBuffers=[];processorNode.onaudioprocess=e=>{if(recording)recordingBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));};audioSourceNode.connect(processorNode);processorNode.connect(gainNode);gainNode.connect(audioContext.destination);recording=true;recordingStartedAt=Date.now();$('#recordButton').classList.add('recording');$('#recordIcon').textContent='■';$('#recordLabel').textContent='Stop and transcribe';$('#recordState').textContent='Listening… speak naturally';$('#waveBars').classList.add('active');$('#voiceFeedback').hidden=true;recordingTimer=setInterval(updateRecordingTimer,250);setVoiceFeedback('Recording on this device. Audio is sent for transcription only after you stop recording.');}catch(err){cleanupRecording();setVoiceFeedback('We couldn’t start the microphone. Check browser microphone permission or type your complaint instead.',true);}}
 function concatenate(buffers){const n=buffers.reduce((s,b)=>s+b.length,0),out=new Float32Array(n);let off=0;for(const b of buffers){out.set(b,off);off+=b.length;}return out;}
 function resample(input,fromRate,toRate){if(fromRate===toRate)return input;const ratio=fromRate/toRate,n=Math.max(1,Math.floor(input.length/ratio)),out=new Float32Array(n);for(let i=0;i<n;i++){const start=Math.floor(i*ratio),end=Math.min(Math.floor((i+1)*ratio),input.length);let sum=0,count=0;for(let j=start;j<end;j++){sum+=input[j];count++;}out[i]=count?sum/count:input[Math.min(start,input.length-1)]||0;}return out;}
 function encodeWav(samples,sr){const ab=new ArrayBuffer(44+samples.length*2),v=new DataView(ab),ws=(off,s)=>[...s].forEach((c,i)=>v.setUint8(off+i,c.charCodeAt(0)));ws(0,'RIFF');v.setUint32(4,36+samples.length*2,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,samples.length*2,true);let off=44;for(let i=0;i<samples.length;i++,off+=2){const x=Math.max(-1,Math.min(1,samples[i]));v.setInt16(off,x<0?x*32768:x*32767,true);}return new Blob([v],{type:'audio/wav'});}
@@ -665,7 +688,7 @@ async function transcribeRecordedAudio(wav,languageCode){
         :'We couldn’t get clear words from that recording. Try again, choose another language, or type your complaint.';
       setVoiceFeedback(friendly,true);
     }
-  }finally{$('#recordButton').disabled=false;}
+  }finally{$('#recordButton').disabled=!voiceInputAvailable;}
 }
 async function stopRecording(){
   if(!recording)return;
