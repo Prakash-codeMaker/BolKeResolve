@@ -21,12 +21,16 @@ TRANSCRIPT = (
 class VoiceCaseConfirmationFlowTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app, headers={"user-agent": "testclient"})
+        self.client.cookies.set("bolke_voice_guest", "unit-test-guest-session-000000000000000000000000")
 
     def _owner_id(self):
         scope = {
             "type": "http", "http_version": "1.1", "method": "POST", "scheme": "http",
             "path": "/", "raw_path": b"/", "query_string": b"",
-            "headers": [(b"user-agent", b"testclient")],
+            "headers": [
+                (b"user-agent", b"testclient"),
+                (b"cookie", b"bolke_voice_guest=unit-test-guest-session-000000000000000000000000"),
+            ],
             "client": ("testclient", 50000), "server": ("testserver", 80),
         }
         return _voice_confirmation_owner(Request(scope))
@@ -180,6 +184,30 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertFalse(voice_case_confirmation_service.verify_transcription_attestation(
             proof, TRANSCRIPT, owner_id=self._owner_id(), consume=False
         ))
+
+    def test_guest_proof_cannot_be_reused_from_another_browser(self):
+        guest_a = "guest-browser-a-" + ("a" * 32)
+        guest_b = "guest-browser-b-" + ("b" * 32)
+        owner_a = "guest:" + __import__("hashlib").sha256(guest_a.encode()).hexdigest()
+        client_b = TestClient(app)
+        client_b.cookies.set("bolke_voice_guest", guest_b)
+        proof = voice_case_confirmation_service.issue_transcription_attestation(
+            TRANSCRIPT, owner_id=owner_a
+        )
+        response = client_b.post(
+            "/api/voice/confirmation/prepare",
+            json={"transcript": TRANSCRIPT, "transcription_attestation": proof},
+        )
+        self.assertEqual(response.status_code, 409)
+
+    def test_guest_cookie_is_set_http_only_and_same_site(self):
+        client = TestClient(app)
+        response = client.get("/")
+        self.assertEqual(response.status_code, 200)
+        cookie = response.headers.get("set-cookie", "").lower()
+        self.assertIn("bolke_voice_guest=", cookie)
+        self.assertIn("httponly", cookie)
+        self.assertIn("samesite=lax", cookie)
 
 
 class VoiceConfirmationFrontendTests(unittest.TestCase):
