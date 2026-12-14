@@ -629,7 +629,7 @@ $('#description')?.addEventListener('input',()=>{
     if(staleAttestation){
       api('/api/voice/confirmation/discard',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({transcription_attestation:staleAttestation})
+        body:JSON.stringify({transcription_attestation:staleAttestation,edited_transcript:current})
       }).catch(()=>{});
     }
     setVoiceFeedback('You edited the transcript, so this story will be saved as typed input. Please review it before saving.');
