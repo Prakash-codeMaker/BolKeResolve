@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -85,6 +85,15 @@ class VoiceCaseConfirmationService:
         self._db_path: Path | None = None
         self._fernet: Fernet | None = None
         self._mac_key: bytes | None = None
+        self._connection_factory: Callable[[], Any] | None = None
+
+    def set_connection_factory(self, factory: Callable[[], Any]) -> None:
+        """Use the application's primary DB transaction for voice state."""
+        self._connection_factory = factory
+
+    @staticmethod
+    def _for_update(con: Any, sql: str) -> str:
+        return sql + (" FOR UPDATE" if getattr(con, "is_postgres", False) else "")
 
     def storage_ready(self) -> bool:
         """Report whether encrypted voice state can be persisted in this environment."""
@@ -136,44 +145,47 @@ class VoiceCaseConfirmationService:
         # Confirmation fingerprints must remain verifiable across worker restarts.
         self._gate._audit_key = hashlib.sha256(key_bytes + b":bolkeresolve:voice-confirmation-audit:v1").digest()
         try:
-            with sqlite3.connect(self._db_path, timeout=10) as con:
-                con.execute("PRAGMA busy_timeout=10000")
-                con.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS voice_confirmation_flows (
-                        flow_id TEXT PRIMARY KEY,
-                        owner_hash TEXT NOT NULL,
-                        expires_at REAL NOT NULL,
-                        token_hash TEXT NOT NULL DEFAULT '',
-                        payload_ciphertext BLOB NOT NULL,
-                        created_at REAL NOT NULL
-                    )
-                    """
-                )
-                con.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_voice_flow_expiry ON voice_confirmation_flows(expires_at)"
-                )
-                con.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_flow_token ON voice_confirmation_flows(token_hash) WHERE token_hash <> ''"
-                )
-                con.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS voice_transcription_attestations (
-                        token_hash TEXT PRIMARY KEY,
-                        owner_hash TEXT NOT NULL,
-                        expires_at REAL NOT NULL,
-                        payload_ciphertext BLOB NOT NULL,
-                        created_at REAL NOT NULL
-                    )
-                    """
-                )
-                con.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_voice_attestation_expiry ON voice_transcription_attestations(expires_at)"
-                )
-        except sqlite3.Error as exc:
+            if self._connection_factory is not None:
+                with self._connection_factory() as con:
+                    self._create_storage_tables(con)
+            else:
+                with sqlite3.connect(self._db_path, timeout=10) as con:
+                    con.execute("PRAGMA busy_timeout=10000")
+                    self._create_storage_tables(con)
+        except Exception as exc:
             self._fernet = None
             self._mac_key = None
             raise RuntimeError("Voice confirmation storage could not be initialised.") from exc
+
+    @staticmethod
+    def _create_storage_tables(con: Any) -> None:
+        blob_type = "BYTEA" if getattr(con, "is_postgres", False) else "BLOB"
+        con.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS voice_confirmation_flows (
+                flow_id TEXT PRIMARY KEY,
+                owner_hash TEXT NOT NULL,
+                expires_at REAL NOT NULL,
+                token_hash TEXT NOT NULL DEFAULT '',
+                payload_ciphertext {blob_type} NOT NULL,
+                created_at REAL NOT NULL
+            )
+            """
+        )
+        con.execute("CREATE INDEX IF NOT EXISTS idx_voice_flow_expiry ON voice_confirmation_flows(expires_at)")
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_flow_token ON voice_confirmation_flows(token_hash) WHERE token_hash <> ''")
+        con.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS voice_transcription_attestations (
+                token_hash TEXT PRIMARY KEY,
+                owner_hash TEXT NOT NULL,
+                expires_at REAL NOT NULL,
+                payload_ciphertext {blob_type} NOT NULL,
+                created_at REAL NOT NULL
+            )
+            """
+        )
+        con.execute("CREATE INDEX IF NOT EXISTS idx_voice_attestation_expiry ON voice_transcription_attestations(expires_at)")
 
     @contextmanager
     def _transaction(
@@ -181,13 +193,24 @@ class VoiceCaseConfirmationService:
     ) -> Iterator[sqlite3.Connection]:
         self._ensure_storage()
         if connection is not None:
-            # External connections are accepted only when they point at the same
-            # database file; callers own commit/rollback for their larger transaction.
+            # The app injects the connection from its own get_db() context. This keeps
+            # token consumption and protected case creation in one transaction.
+            if self._connection_factory is not None:
+                yield connection
+                return
+            # Standalone SQLite service instances retain the original shared-file guard.
             rows = connection.execute("PRAGMA database_list").fetchall()
             main_path = next((str(row[2]) for row in rows if str(row[1]) == "main"), "")
             if not main_path or Path(main_path).resolve() != self._db_path:
                 raise RuntimeError("Voice confirmation must share the case database transaction.")
             yield connection
+            return
+
+        if self._connection_factory is not None:
+            with self._connection_factory() as con:
+                if not getattr(con, "is_postgres", False):
+                    con.execute("BEGIN IMMEDIATE")
+                yield con
             return
 
         con = sqlite3.connect(self._db_path, timeout=10, isolation_level=None)
@@ -374,7 +397,7 @@ class VoiceCaseConfirmationService:
         with self._lock, self._transaction(connection) as con:
             con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
             row = con.execute(
-                "SELECT owner_hash, expires_at, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?",
+                self._for_update(con, "SELECT owner_hash, expires_at, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?") if consume else "SELECT owner_hash, expires_at, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?",
                 (token_hash,),
             ).fetchone()
             if not row or row["expires_at"] <= now or not hmac.compare_digest(str(row["owner_hash"]), owner_hash):
@@ -402,7 +425,7 @@ class VoiceCaseConfirmationService:
         owner_hash = self._owner_hash(owner_id)
         with self._lock, self._transaction() as con:
             row = con.execute(
-                "SELECT owner_hash, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?",
+                self._for_update(con, "SELECT owner_hash, payload_ciphertext FROM voice_transcription_attestations WHERE token_hash=?"),
                 (token_hash,),
             ).fetchone()
             if not row or not hmac.compare_digest(str(row["owner_hash"]), owner_hash):
@@ -461,7 +484,7 @@ class VoiceCaseConfirmationService:
             con.execute("DELETE FROM voice_transcription_attestations WHERE expires_at <= ?", (now,))
             rows = con.execute(
                 "SELECT token_hash, payload_ciphertext FROM voice_transcription_attestations "
-                "WHERE owner_hash=? AND expires_at>?",
+                "WHERE owner_hash=? AND expires_at>?" + (" FOR UPDATE" if getattr(con, "is_postgres", False) else ""),
                 (owner_hash, now),
             ).fetchall()
             matching = []
@@ -604,7 +627,7 @@ class VoiceCaseConfirmationService:
         with self._lock, self._transaction() as con:
             con.execute("DELETE FROM voice_confirmation_flows WHERE expires_at <= ?", (now,))
             row = con.execute(
-                "SELECT * FROM voice_confirmation_flows WHERE flow_id=?", (flow_id,)
+                self._for_update(con, "SELECT * FROM voice_confirmation_flows WHERE flow_id=?"), (flow_id,)
             ).fetchone()
             if not row or not hmac.compare_digest(str(row["owner_hash"]), self._owner_hash(owner_id)):
                 return {
@@ -667,7 +690,7 @@ class VoiceCaseConfirmationService:
         with self._lock, self._transaction(connection) as con:
             con.execute("DELETE FROM voice_confirmation_flows WHERE expires_at <= ?", (now,))
             row = con.execute(
-                "SELECT * FROM voice_confirmation_flows WHERE token_hash=?", (token_hash,)
+                self._for_update(con, "SELECT * FROM voice_confirmation_flows WHERE token_hash=?"), (token_hash,)
             ).fetchone()
             if not row or not hmac.compare_digest(str(row["owner_hash"]), self._owner_hash(owner_id)):
                 return False
