@@ -3581,6 +3581,8 @@ def health(request: Request) -> dict:
         "ok": database_ready,
         "database_ready": database_ready,
         "app": "BolKeResolve",
+        # Used by post-deploy smoke checks; Render supplies this documented commit SHA.
+        "deployment_revision": os.getenv("RENDER_GIT_COMMIT", "").strip() or "unknown",
         # Expose product capability, not vendor names or account configuration details.
         "voice_input_configured": voice_input_ready,
         "voice_provider_configured": voice_provider_ready,
