@@ -1783,7 +1783,7 @@ def case_bundle(con: sqlite3.Connection, case_id: str) -> dict:
         commitment = dict(commitment_row)
         commitment["source_authenticity_verified"] = bool(commitment.get("source_authenticity_verified"))
         event_rows = con.execute(
-            "SELECT event_id, commitment_id, case_id, event_type, source_type, evidence_id, source_excerpt_redacted, relation, evidence_status, event_date_claimed, event_date_confirmed, details_json, created_at, reviewed_by_user_at FROM commitment_events WHERE case_id=? AND commitment_id=? ORDER BY created_at ASC, turn_id ASC",
+            "SELECT event_id, commitment_id, case_id, event_type, source_type, evidence_id, source_excerpt_redacted, relation, evidence_status, event_date_claimed, event_date_confirmed, details_json, created_at, reviewed_by_user_at FROM commitment_events WHERE case_id=? AND commitment_id=? ORDER BY created_at ASC, event_id ASC",
             (case_id, commitment["commitment_id"]),
         ).fetchall()
         commitment["events"] = []
