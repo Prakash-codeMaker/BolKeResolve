@@ -308,6 +308,13 @@ class LiveResolutionRoomTests(unittest.TestCase):
         self.assertEqual(ranged.status_code, 206)
         self.assertEqual(ranged.content, jpeg[:8])
         self.assertIn("bytes 0-7/", ranged.headers.get("content-range", ""))
+        self.assertEqual(ranged.headers.get("accept-ranges"), "bytes")
+        unavailable_range = self.client.get(
+            f"/api/cases/{case_id}/evidence/{evidence_id}?inline=true",
+            headers={"Range": f"bytes={len(jpeg) + 5}-"},
+        )
+        self.assertEqual(unavailable_range.status_code, 416)
+        self.assertEqual(unavailable_range.headers.get("content-range"), f"bytes */{len(jpeg)}")
 
     def test_complete_evidence_bundle_contains_passport_manifest_and_original_bytes(self):
         draft = self.client.post("/api/live-room/cases", json={
