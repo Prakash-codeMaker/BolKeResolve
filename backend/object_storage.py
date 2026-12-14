@@ -69,8 +69,14 @@ def create_evidence_storage(local_dir: str | Path) -> EvidenceStorage:
     if backend in {"local", "disk"}: return EvidenceStorage(local_dir)
     if backend not in {"s3", "s3-compatible"}:
         raise RuntimeError("BOLKE_OBJECT_STORAGE_BACKEND must be local or s3.")
-    required = ("BOLKE_S3_ENDPOINT_URL", "BOLKE_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
+    endpoint_url = (
+        os.getenv("BOLKE_S3_ENDPOINT_URL", "").strip()
+        or os.getenv("AWS_ENDPOINT_URL_S3", "").strip()
+    )
+    required = ("BOLKE_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
     missing = [key for key in required if not os.getenv(key, "").strip()]
+    if not endpoint_url:
+        missing.insert(0, "AWS_ENDPOINT_URL_S3")
     if missing:
         raise RuntimeError("S3 evidence storage is missing required configuration: " + ", ".join(missing))
     try:
@@ -80,7 +86,7 @@ def create_evidence_storage(local_dir: str | Path) -> EvidenceStorage:
         raise RuntimeError("Install boto3 to use S3-compatible evidence storage.") from exc
     client = boto3.client(
         "s3",
-        endpoint_url=os.environ["BOLKE_S3_ENDPOINT_URL"].strip(),
+        endpoint_url=endpoint_url,
         region_name=os.environ["AWS_REGION"].strip(),
         aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"].strip(),
         aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"].strip(),
