@@ -1,0 +1,29 @@
+name: ShopVoice staging six-hour health monitor
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopvoice-staging-health-monitor
+  cancel-in-progress: false
+
+jobs:
+  read-only-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout monitoring script
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check live staging health and safeguards
+        env:
+          STAGING_URL: https://bolkeresolve-shopvoice-staging.onrender.com
+        run: node scripts/staging_health_monitor.mjs
