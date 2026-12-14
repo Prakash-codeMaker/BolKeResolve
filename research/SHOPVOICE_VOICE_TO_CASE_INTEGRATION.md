@@ -45,9 +45,11 @@ The automated end-to-end test exercises this same service/API flow using a suppl
 
 ## Deployment caveats
 
-- Flow, receipt and attestation state is stored as authenticated Fernet ciphertext in a short-lived SQLite database under `BOLKE_DATA_DIR`. Expired rows are purged during use. The database stores token hashes, owner hashes and ciphertext—not raw transcript text, candidate values, owner IDs or bearer tokens.
-- SQLite transactions use `BEGIN IMMEDIATE` for atomic confirmation and attestation consumption. This supports multiple app workers sharing the same persistent local volume on one host. SQLite is not a distributed database: multi-host, serverless or network-filesystem deployment still requires a shared transactional store such as PostgreSQL or Redis with atomic consume semantics.
-- Local development can create a private stable key file named `.voice-confirmation.key` in `BOLKE_DATA_DIR`. Production must provide the same stable Fernet key to every worker through `BOLKE_VOICE_CONFIRMATION_ENCRYPTION_KEY`; do not rotate or lose it while unexpired state exists.
+- Flow, receipt and attestation state is stored as authenticated Fernet ciphertext in the same primary `bolkeresolve.sqlite3` database as cases. Expired rows are purged during use. The tables store token hashes, owner hashes and ciphertext—not raw transcript text, candidate values, owner IDs or bearer tokens.
+- Case creation, confirmation consumption and attestation consumption share one SQLite transaction. The transaction uses `BEGIN IMMEDIATE`; if the case insert or later database work fails, both proofs roll back and remain usable for a retry. A concurrency/rollback regression test covers this.
+- Anonymous browsers receive a random, 30-day, HttpOnly, SameSite=Lax guest cookie. Voice attestations and read-back flows bind to that cookie, rather than grouping unrelated users by shared IP address or user-agent. Signed-in users bind to their account ID.
+- SQLite supports multiple application workers sharing the same persistent local volume on one host. It is not a distributed database: multi-host, serverless or network-filesystem deployment still requires a shared transactional store with atomic consume semantics.
+- The data directory and encryption key are resolved lazily after the app loads its `.env` configuration. Local development can create a private stable key file named `.voice-confirmation.key` in `BOLKE_DATA_DIR`. Production must provide the same stable Fernet key to every worker through `BOLKE_VOICE_CONFIRMATION_ENCRYPTION_KEY`; do not rotate or lose it while unexpired state exists. Health/config report voice as ready only when both the speech provider and encrypted confirmation storage are configured.
 - The server now issues a one-time transcription attestation only after receiving and successfully transcribing uploaded audio. `POST /api/voice/confirmation/prepare` and `POST /api/cases` validate the proof against the exact transcript and the same owner. The client-side `voice_input` flag by itself is not sufficient.
 - If the user edits the transcript in the browser, the UI switches the case to typed input and clears its attestation; the server does not treat the modified text as the provider transcript.
 - The explicit yes buttons are real browser interaction. A Chromium test uses a fake microphone and a test-only STT adapter enabled only when `BOLKE_ENV=test`; no real audio or paid provider is involved in CI. This is not a deployed production-domain test.
@@ -58,6 +60,7 @@ The automated end-to-end test exercises this same service/API flow using a suppl
 The dedicated confirmation workflow runs:
 - Policy tests for read-back, OTP handling, payment UI approval, retries, audit redaction and one-time receipts.
 - API tests for case save, transcript tampering, rejected confirmation, OTP exclusion, typed intake, missing/expired/replayed provenance and frontend wiring.
-- Persistence/concurrency tests that complete a read-back from a second service instance and race one-time attestation consumption.
+- Persistence/concurrency tests that complete a read-back from a second service instance, race one-time attestation consumption, verify late-loaded environment paths and prove that rolling back a case transaction restores both one-time proofs.
+- API tests for distinct anonymous-browser ownership, HttpOnly guest-cookie attributes, save rollback and readiness reporting.
 - A real Chromium browser test using a fake microphone, the test-only STT adapter, read-back button clicks and the case-save UI.
 - `node --check frontend/app.js`, plus extraction and resolution API regression tests.
