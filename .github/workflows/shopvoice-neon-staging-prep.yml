@@ -62,5 +62,5 @@ jobs:
           python -c "import os; os.environ.pop('BOLKE_DATABASE_BACKEND', None); from backend.database import connect_database; import tempfile; c=connect_database(tempfile.mktemp(suffix='.sqlite3')); c.execute('SELECT 1'); c.close()"
       - name: Install Chromium for existing browser regressions
         run: python -m playwright install --with-deps chromium
-      - name: Run complete existing backend and frontend regression suite including evidence ranges (SQLite default)
+      - name: Run complete regression suite including evidence ranges and event-ordering checks (SQLite default)
         run: python -m unittest discover -s tests -v
