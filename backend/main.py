@@ -332,6 +332,8 @@ def validate_payment_date(value: str) -> None:
 
 @contextmanager
 def get_db():
+    # BOLKE_DATABASE_BACKEND=postgres opts into the Neon/PostgreSQL adapter;
+    # SQLite remains the local and test default unless explicitly configured.
     con = connect_database(DB_PATH, timeout=10)
     if not getattr(con, "is_postgres", False):
         con.execute("PRAGMA busy_timeout = 10000")
