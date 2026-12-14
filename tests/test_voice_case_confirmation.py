@@ -260,6 +260,8 @@ class VoiceConfirmationFrontendTests(unittest.TestCase):
         self.assertIn("/api/voice/confirmation/respond", js)
         self.assertIn("payload.voice_confirmation_token", js)
         self.assertIn("ensureVoiceConfirmation(payload.description)", js)
+        self.assertIn("recordButton.disabled=!voiceInputAvailable", js)
+        self.assertIn("if(!voiceInputAvailable)", js)
 
 
 if __name__ == "__main__":
