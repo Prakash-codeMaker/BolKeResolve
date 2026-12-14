@@ -507,10 +507,14 @@ class TransactionalConfirmationGate:
             ),
         )
 
-    def consume_for_action(
+    def validate_for_action(
         self, session: ConfirmationSession, receipt: ConfirmationReceipt | None,
     ) -> bool:
-        """Consume a one-time receipt immediately before the caller's own action."""
+        """Validate a receipt without consuming it.
+
+        Persistent callers should perform the one-time state deletion in their own
+        database transaction so the receipt and the protected write commit together.
+        """
         if receipt is None or session.status != GateStatus.CONFIRMED:
             return False
         if receipt.session_id != session.session_id:
@@ -528,6 +532,15 @@ class TransactionalConfirmationGate:
             return False
         if datetime.now(timezone.utc) > expires_at:
             return False
+        return True
+
+    def consume_for_action(
+        self, session: ConfirmationSession, receipt: ConfirmationReceipt | None,
+    ) -> bool:
+        """Consume a one-time receipt immediately before the caller's own action."""
+        if not self.validate_for_action(session, receipt):
+            return False
+        assert receipt is not None
         if receipt.session_id in self._consumed_receipts:
             return False
         self._consumed_receipts.add(receipt.session_id)
