@@ -172,6 +172,24 @@ class VoiceCaseConfirmationFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("Confirm the amount", response.json()["detail"])
 
+    def test_hinglish_devanagari_digits_require_numeric_readback(self):
+        transcript = (
+            "I used Zomato and did not get my ₹८५० refund back. "
+            "My order number ४८२७१९ is affected."
+        )
+        proof = self._attestation(transcript)
+        response = self.client.post(
+            "/api/voice/confirmation/prepare",
+            json={"transcript": transcript, "transcription_attestation": proof},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["requires_confirmation"])
+        self.assertEqual(
+            {slot["slot_type"] for slot in body["slots"]},
+            {"case_amount", "order_id"},
+        )
+
     def test_confirmation_token_is_bound_to_exact_transcript(self):
         token, _ = self._prepare_and_confirm()
         changed = TRANSCRIPT.replace("482719", "482718")
