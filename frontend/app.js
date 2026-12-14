@@ -1840,6 +1840,8 @@ function liveRoomRenderConsentAvailability(){
 async function loadPublicConfig(){
   try{
     const config=await api('/api/config');
+    const stagingWarning=$('#stagingDataWarning');
+    if(stagingWarning)stagingWarning.hidden=String(config.environment||'').toLowerCase()!=='staging';
     if(typeof config.accounts_enabled==='boolean'){accountsEnabled=config.accounts_enabled;hideAuthGate();}
     whatsappBusinessNumber=String(config.whatsapp_business_number||'').replace(/\D/g,'');
     whatsappCloudApiReady=!!config.whatsapp_cloud_api_ready;
