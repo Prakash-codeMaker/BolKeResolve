@@ -3509,7 +3509,11 @@ def public_config(request: Request) -> dict:
     authenticated_user = bool(lookup_session_user(session_token)) if session_token else False
     public_voice_enabled = os.getenv("BOLKE_PUBLIC_VOICE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip())
-    guided_voice_enabled = voice_provider_ready and (not AUTH_REQUIRED or authenticated_user or public_voice_enabled)
+    voice_confirmation_storage_ready = voice_case_confirmation_service.storage_ready()
+    guided_voice_enabled = (
+        voice_provider_ready and voice_confirmation_storage_ready
+        and (not AUTH_REQUIRED or authenticated_user or public_voice_enabled)
+    )
     config = whatsapp_service.config_status()
     twilio_config = twilio_service.config_status()
     twilio_common_gates = bool(config["persistent_identity_ready"] and config["privacy_policy_configured"] and config["support_escalation_configured"])
@@ -3528,6 +3532,8 @@ def public_config(request: Request) -> dict:
         "auth_email_delivery_configured": bool(auth_email_delivery_capability()["configured"]),
         "auth_email_delivery_provider": auth_email_delivery_capability()["provider"],
         "guided_voice_enabled": guided_voice_enabled,
+        "voice_provider_configured": voice_provider_ready,
+        "voice_confirmation_storage_ready": voice_confirmation_storage_ready,
         "multilingual_guidance_available": agent_assist.configured(),
         "visual_evidence_ai_available": agent_assist.configured(),
         "case_interpretation_ai_available": agent_assist.configured(),
@@ -3550,13 +3556,18 @@ def health() -> dict:
         database_ready = True
     except sqlite3.Error:
         database_ready = False
+    voice_provider_ready = bool(os.getenv("GNANI_API_KEY", "").strip())
+    voice_confirmation_storage_ready = voice_case_confirmation_service.storage_ready()
+    voice_input_ready = voice_provider_ready and voice_confirmation_storage_ready
     return {
         "ok": database_ready,
         "database_ready": database_ready,
         "app": "BolKeResolve",
         # Expose product capability, not vendor names or account configuration details.
-        "voice_input_configured": bool(os.getenv("GNANI_API_KEY", "").strip()),
-        "read_aloud_configured": bool(os.getenv("GNANI_API_KEY", "").strip()),
+        "voice_input_configured": voice_input_ready,
+        "voice_provider_configured": voice_provider_ready,
+        "voice_confirmation_storage_ready": voice_confirmation_storage_ready,
+        "read_aloud_configured": voice_provider_ready,
         "supported_speech_languages": sorted(LANGUAGES.keys()),
         "language_recognition_option_available": True,
         "supported_read_aloud_languages": sorted(TTS_VOICES_BY_LANGUAGE.keys()),
