@@ -33,7 +33,7 @@ After the destination is approved, create a protected GitHub Environment named s
 | NEON_S3_ENDPOINT_URL | Neon branch-aware S3 endpoint for the staging object store |
 | NEON_S3_REGION | Region required by the source object-store endpoint |
 | NEON_S3_BUCKET | bolkeresolve-evidence-staging |
-| NEON_S3_ACCESS_KEY_ID | Scoped read/list credential for source evidence objects |
+| NEON_S3_ACCESS_KEY_ID | Dedicated read-only/list credential for source evidence objects; do not reuse the application's write-capable Neon key |
 | NEON_S3_SECRET_ACCESS_KEY | Secret half of the source evidence credential |
 | BACKUP_S3_ENDPOINT_URL | Endpoint of the separately approved backup provider |
 | BACKUP_S3_REGION | Destination region |
@@ -51,7 +51,7 @@ The job should run only against the explicit staging environment and fail closed
 
 1. Validate that the database hostname and database name are the expected staging target. Confirm current_database(), current_user, and pg_is_in_recovery() before dumping. The connection must use TLS and a direct, unpooled endpoint.
 2. Create a custom-format archive with pg_dump --format=custom. Pipe it directly into age encryption so an unencrypted database dump is never written to disk.
-3. Use the Neon source credentials and source endpoint to copy the private evidence bucket into a short-lived runner workspace. Generate a per-object SHA-256 manifest, create a deterministic archive, and encrypt it with the same public recipient.
+3. Use a separately issued Neon read-only backup credential and source endpoint to copy the private evidence bucket into a short-lived runner workspace. Do not use the application's storage credential, which also has write scope. Generate a per-object SHA-256 manifest, create a deterministic archive, and encrypt it with the same public recipient.
 4. Upload the encrypted database and evidence archives to the separate destination under a unique UTC timestamp/prefix. Do not upload plaintext dumps or evidence files.
 5. Download both encrypted objects to a second temporary path and compare SHA-256 checksums with the uploaded files. Confirm the database archive can be decrypted by an offline restore operator and parsed by pg_restore --list; do not put the private decryption identity in CI just to perform this test.
 6. Delete the runner workspace at job exit. Do not publish archives as GitHub Actions artifacts, commit them, or place them in the application bucket.
@@ -140,7 +140,7 @@ The job is not production-ready until both the database and object-store restore
 
 - [ ] Separate provider/account and region selected; budget and retention approved.
 - [ ] Private bucket created with public access blocked, encryption, versioning, and retention controls.
-- [ ] Source Neon key verified read/list only; destination key restricted to the dedicated bucket.
+- [ ] Separate Neon backup key created with read/list only; destination key restricted to the dedicated bucket.
 - [ ] Age recipient and offline private identity generated and securely escrowed.
 - [ ] Protected GitHub Environment and secrets configured; reviewer gate enabled.
 - [ ] Backup workflow reviewed for pinned dependencies, strict staging target checks, no log leakage, and cleanup.

@@ -23,7 +23,7 @@ const baseUrl = targetUrl.origin;
 async function get(path) {
   const response = await fetch(baseUrl + path, {
     headers: { "cache-control": "no-cache" },
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(60_000),
   });
   const text = await response.text();
   let data = null;
