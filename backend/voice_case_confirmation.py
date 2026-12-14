@@ -388,6 +388,25 @@ class VoiceCaseConfirmationService:
                 con.execute("DELETE FROM voice_transcription_attestations WHERE token_hash=?", (token_hash,))
             return True
 
+    def revoke_transcription_attestation(self, token: str, *, owner_id: str) -> bool:
+        """Revoke an unused ASR proof when a user edits or abandons its transcript."""
+        if not token:
+            return False
+        token_hash = self._token_hash(token)
+        owner_hash = self._owner_hash(owner_id)
+        with self._lock, self._transaction() as con:
+            row = con.execute(
+                "SELECT owner_hash FROM voice_transcription_attestations WHERE token_hash=?",
+                (token_hash,),
+            ).fetchone()
+            if not row or not hmac.compare_digest(str(row["owner_hash"]), owner_hash):
+                return False
+            con.execute(
+                "DELETE FROM voice_transcription_attestations WHERE token_hash=?",
+                (token_hash,),
+            )
+            return True
+
     def has_transcription_attestation(self, transcript: str, *, owner_id: str) -> bool:
         """Detect a pending server-issued transcript proof without trusting a client flag."""
         clean = (transcript or "").strip()
