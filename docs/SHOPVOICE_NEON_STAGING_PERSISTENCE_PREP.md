@@ -33,6 +33,49 @@ The staging environment has `BOLKE_DATABASE_BACKEND=postgres` and `BOLKE_OBJECT_
 
 The Neon storage credential is scoped only to `storage:read` and `storage:write`. The application uses Neon's documented `AWS_ENDPOINT_URL_S3`, branch endpoint, region, and path-style S3 configuration.
 
+## Backup, restore and recovery posture
+
+### What is enabled now
+
+- The Neon project is on the Free plan. Its current point-in-time history retention is **21,600 seconds (6 hours)**.
+- The staging root branch currently has **no manual snapshots** and **no scheduled snapshot policy**.
+- Neon documents that Free allows one manual snapshot, while scheduled snapshot policies are available on paid plans. Manual and scheduled snapshot storage is billed at **$0.09/GB-month**. No snapshot was created during this work to avoid even a small unapproved storage charge.
+- The Free project currently has a 10-branch limit. The temporary recovery fork used for the rehearsal has been deleted.
+- The separate private evidence bucket is branch-aware. Neon documents copy-on-write object inheritance across branches; the rehearsal confirmed that the private bucket definition is present on a fork. There were no stored objects in the source bucket during that rehearsal, so object-byte restoration by branching was not independently demonstrated. The application-level S3 upload/download/delete path was separately tested end to end.
+
+### Recovery rehearsal completed
+
+A no-snapshot copy-on-write branch-fork rehearsal passed on 2026-12-14:
+
+1. A uniquely named synthetic canary table and row were created temporarily on the staging root branch.
+2. A child branch, `staging-backup-restore-rehearsal-20261214`, was created from parent LSN `0/1CAE430`.
+3. The child branch reported 36 application/test tables and returned the exact canary marker and checksum.
+4. The canary table was dropped from the source staging branch. A subsequent query confirmed it no longer existed on the source, while the child fork still returned the original canary row. This verified point-in-time copy-on-write recovery of database schema and row data.
+5. The temporary child branch was deleted. The staging database returned to its normal 35-table schema.
+
+This was a **branch-fork recovery rehearsal**, not a manual snapshot restore, PITR rollback, or an off-platform `pg_dump`/ `pg_restore` test. No snapshot-storage charge was incurred.
+
+### Operational backup plan before production
+
+- Keep Neon PITR enabled and choose a retention window that matches the required recovery-point objective. The current Free window is only six hours.
+- For off-platform disaster recovery, create custom-format archives with `pg_dump -Fc` using a direct, unpooled PostgreSQL connection. Restore with `pg_restore` into a separate isolated database and run schema, count, application, and evidence-reference checks.
+- Store database archives in a separate private backup destination, not in the public Git repository. Encrypt backups, restrict access, define retention and deletion rules, and record SHA-256 checksums.
+- Evidence files need their own backup/retention plan. Database dumps contain evidence metadata and object keys, not the binary objects in the Neon bucket. Back up and verify the private object store separately.
+- A real off-platform backup job is not configured yet: it requires an approved private backup destination and credentials held in GitHub/secret storage. Do not add those secrets to source files or commit connection strings.
+- Before a production cutover, run a full `pg_dump`/ `pg_restore` rehearsal and a separate evidence-object restore test, then measure achieved RPO/RTO.
+
+Neon references: [Backup & restore](https://neon.com/docs/guides/backup-restore), [Backups with pg_dump](https://neon.com/docs/manage/backup-pg-dump), and [Neon Object Storage branching](https://neon.com/docs/storage/overview).
+
+## Monitoring and database observations
+
+- A read-only GitHub Actions monitor is installed at `.github/workflows/shopvoice-staging-health-monitor.yml` and runs every six hours (UTC), on monitoring-script changes, and via manual workflow dispatch.
+- It checks the live health and config endpoints, PostgreSQL readiness, encrypted voice-confirmation storage, required authentication, anonymous `/api/cases` returning `401`, the staging-only warning marker, and disabled voice/provider configuration. It makes no writes and requires no credentials.
+- Monitoring workflow source: `scripts/staging_health_monitor.mjs`.
+- Its first run passed: [GitHub Actions run 49219428015](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/49219428015).
+- A read-only Neon diagnostic pass found 35 tables, no currently held locks, and no query running longer than five minutes. Table sizes remain small (largest observed table: `cases`, 32 kB). Autovacuum was not expected to run at the current small row volume.
+
+The six-hour monitor is a basic availability/configuration guard, not an on-call alerting service or a full storage probe. Configure GitHub Actions failure notifications in the account settings used to maintain this repository.
+
 ## Application changes
 
 ### Database compatibility
