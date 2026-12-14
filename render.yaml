@@ -65,6 +65,8 @@ services:
         value: "false"
       - key: BOLKE_SHARE_INTAKE_ENCRYPTION_KEY
         sync: false
+      - key: BOLKE_VOICE_CONFIRMATION_ENCRYPTION_KEY
+        sync: false
       - key: WHATSAPP_BUSINESS_NUMBER
         sync: false
       - key: WHATSAPP_ACCESS_TOKEN
