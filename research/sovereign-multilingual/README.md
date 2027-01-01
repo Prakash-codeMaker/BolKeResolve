@@ -71,19 +71,21 @@ python research/sovereign-multilingual/train_distill.py \
   --resume-from outputs/sovereign-multilingual-pilot/checkpoints/step-000800
 ```
 
-`--max-steps` is the total target step, not the number of additional steps. Choose a checkpoint directory that exists and has a matching `trainer_state.pt` and `adapter/` subdirectory. The smoke workflow tests an actual stop-and-resume cycle.
+`--max-steps` counts **training micro-steps** (forward/backward batches), not optimizer updates and not additional steps. With `--gradient-accumulation 4`, 1,500 micro-steps result in 375 optimizer updates. Checkpoint intervals are also measured in micro-steps and must be divisible by the accumulation factor. Choose a checkpoint directory that exists and has a matching `trainer_state.pt` and `adapter/` subdirectory. The smoke workflow tests an actual stop-and-resume cycle.
 
-For a free-first GPU route and the current costed fallback, see [COMPUTE_RUNBOOK.md](COMPUTE_RUNBOOK.md).
+For the first calibration results, see [CALIBRATION_REPORT_20270101.md](CALIBRATION_REPORT_20270101.md). For a free-first GPU route and the current costed fallback, see [COMPUTE_RUNBOOK.md](COMPUTE_RUNBOOK.md).
 A ready-to-import Kaggle notebook is available at [SOVEREIGN_Kaggle_GPU.ipynb](SOVEREIGN_Kaggle_GPU.ipynb); it defaults to a calibration run and keeps the full pilot separate.
 
 A bounded four-language CPU calibration mode also runs the **actual Whisper Small teacher and Whisper Base student** on small FLEURS samples. It trains for a few steps and records teacher, baseline-student and adapted-student WER/CER. It is intended to measure whether the data/model path works end-to-end on free CPU compute, not to claim useful model quality or replace the GPU pilot:
 
 ```bash
 python research/sovereign-multilingual/train_distill.py --cpu-calibration \
-  --cpu-calibration-steps 8 \
-  --cpu-calibration-train-per-language 8 \
-  --cpu-calibration-validation-per-language 2 \
-  --cpu-calibration-test-per-language 2
+  --cpu-calibration-steps 32 \
+  --cpu-calibration-train-per-language 16 \
+  --cpu-calibration-validation-per-language 3 \
+  --cpu-calibration-test-per-language 3 \
+  --cpu-calibration-max-new-tokens 128 \
+  --cpu-calibration-output-dir outputs/sovereign-multilingual-cpu-calibration-v2
 ```
 
 This mode is run in [the free public-repository GitHub Actions CPU calibration workflow](../../.github/workflows/sovereign-multilingual-cpu-calibration.yml). Public-repository standard GitHub-hosted runners are documented as free and unlimited; they are CPU runners, not GPUs. See [GitHub's runner documentation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). The full four-language training run still requires CUDA.
