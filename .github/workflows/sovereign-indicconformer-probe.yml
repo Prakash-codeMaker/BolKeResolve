@@ -61,3 +61,48 @@ jobs:
           if report["status"] != 200:
               raise SystemExit(1)
           PY
+      - name: Inspect the NeMo archive header and first config entries
+        env:
+          MODEL_URL: https://objectstore.e2enetworks.net/indicconformer/models/indicconformer_stt_multi_hybrid_rnnt_600m.nemo
+        run: |
+          python - <<'PY'
+          import io
+          import json
+          import os
+          import tarfile
+          import urllib.request
+
+          url = os.environ["MODEL_URL"]
+          request = urllib.request.Request(
+              url,
+              headers={"Range": "bytes=0-2097151"},
+              method="GET",
+          )
+          with urllib.request.urlopen(request, timeout=45) as response:
+              chunk = response.read(2 * 1024 * 1024)
+              report = {
+                  "http_status": response.status,
+                  "content_range": response.headers.get("Content-Range"),
+                  "bytes_read": len(chunk),
+                  "range_supported": response.status == 206,
+                  "prefix_hex": chunk[:16].hex(),
+              }
+          try:
+              with tarfile.open(fileobj=io.BytesIO(chunk), mode="r:*") as archive:
+                  members = archive.getmembers()[:12]
+                  report["archive_format"] = archive.format
+                  report["first_members"] = [
+                      {"name": item.name, "size": item.size, "type": item.type.decode("ascii", "replace") if isinstance(item.type, bytes) else str(item.type)}
+                      for item in members
+                  ]
+                  for item in members:
+                      if item.name.endswith("model_config.yaml") or item.name.endswith("model_config.yml"):
+                          if item.size <= 1024 * 1024:
+                              handle = archive.extractfile(item)
+                              if handle is not None:
+                                  report["model_config_prefix"] = handle.read(1024 * 1024).decode("utf-8", "replace")
+                          break
+          except Exception as error:
+              report["archive_parse"] = f"{type(error).__name__}: {error}"
+          print("INDICCONFORMER_ARCHIVE_HEADER " + json.dumps(report, ensure_ascii=False))
+          PY
