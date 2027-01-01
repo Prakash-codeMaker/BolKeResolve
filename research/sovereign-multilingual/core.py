@@ -77,6 +77,21 @@ def validate_distillation_compatibility(
     }
 
 
+def clamp_whisper_label_tokens(token_ids: list[int], max_target_positions: int = 448) -> list[int]:
+    """Bound teacher/student decoder labels and preserve the terminal token (normally EOT).
+
+    Whisper Small/Base expose 448 decoder target positions. Keeping the final
+    tokenizer special token means long references still teach the model to stop,
+    while the original full transcription remains untouched for evaluation.
+    """
+    if max_target_positions < 2:
+        raise ValueError("max_target_positions must be at least 2")
+    tokens = list(token_ids)
+    if len(tokens) <= max_target_positions:
+        return tokens
+    return tokens[: max_target_positions - 1] + [tokens[-1]]
+
+
 def gradient_accumulation_correction(accumulation_steps: int, window_steps: int) -> float:
     """Rescale a final partial accumulation window to its true mean."""
     if accumulation_steps < 1 or window_steps < 1 or window_steps > accumulation_steps:
