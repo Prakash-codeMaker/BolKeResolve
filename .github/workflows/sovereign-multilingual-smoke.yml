@@ -50,10 +50,10 @@ jobs:
           OMP_NUM_THREADS: "2"
           MKL_NUM_THREADS: "2"
         run: |
-          python research/sovereign-multilingual/train_distill.py --smoke --smoke-steps 2
+          python research/sovereign-multilingual/train_distill.py --smoke --smoke-steps 3
           python research/sovereign-multilingual/train_distill.py --smoke --smoke-steps 3 \
             --resume-from outputs/sovereign-multilingual-smoke/checkpoints/step-000002
-          test -f outputs/sovereign-multilingual-smoke/checkpoints/step-000002/trainer_state.pt
+          test -f outputs/sovereign-multilingual-smoke/checkpoints/step-000005/trainer_state.pt
           test -f outputs/sovereign-multilingual-smoke/checkpoints/step-000003/trainer_state.pt
           test -f outputs/sovereign-multilingual-smoke/merged_model/config.json
       - name: Upload smoke evidence
