@@ -73,7 +73,33 @@ python research/sovereign-multilingual/train_distill.py \
 
 `--max-steps` counts **training micro-steps** (forward/backward batches), not optimizer updates and not additional steps. With `--gradient-accumulation 4`, 1,500 micro-steps result in 375 optimizer updates. Checkpoint intervals are also measured in micro-steps and must be divisible by the accumulation factor. Choose a checkpoint directory that exists and has a matching `trainer_state.pt` and `adapter/` subdirectory. The smoke workflow tests an actual stop-and-resume cycle.
 
-For the first calibration results, see [CALIBRATION_REPORT_20270101.md](CALIBRATION_REPORT_20270101.md). For a free-first GPU route and the current costed fallback, see [COMPUTE_RUNBOOK.md](COMPUTE_RUNBOOK.md).
+For all calibration and diagnostic results, see [CALIBRATION_REPORT_20270101.md](CALIBRATION_REPORT_20270101.md). For a free-first GPU route and the current costed fallback, see [COMPUTE_RUNBOOK.md](COMPUTE_RUNBOOK.md).
+
+## Current diagnostic status
+
+The first completed Small-to-Base CPU calibration (run #4) executed successfully but **failed the predeclared validation promotion gate**: macro validation WER worsened by 1.35 percentage points, with Bengali and Gujarati each regressing beyond the allowed 2-point language threshold. The adapted student's held-out test WER also worsened, though test data did not control the gate. No adapter has been promoted.
+
+A generation-only diagnostic compares the normal Transformers `language/task` generation arguments with explicit decoder prompt IDs on 12 FLEURS validation clips. At a 128-token cap, the methods produced identical WER/CER and expected-script fractions for both Whisper Small and Base. This makes a simple prompt-interface mismatch unlikely to explain the poor native-script outputs.
+
+The extended 384-token diagnostic records per-clip decoder lengths and cap hits to separate remaining truncation from weak language recognition. Run status and artifacts are linked in the calibration report. These CPU runs are diagnostic only; they are not statistically powered benchmarks and do not establish production readiness.
+
+To run the prompt and decode-cap diagnostic locally:
+
+```bash
+python research/sovereign-multilingual/diagnose_generation.py
+```
+
+The current diagnostic script uses 384 new tokens and validation clips only. It performs no training and does not access the held-out test split.
+
+## Candidate Indic baselines
+
+The next baseline review should prioritize native-script Indic ASR rather than further Whisper Base LoRA tuning. Candidates currently under review:
+- [Bodhan AI / AI4Bharat Indic-Transcribe-core](https://huggingface.co/bodhan-ai/indic-transcribe-core): 25 listed languages including this cohort, native-script output; access is gated and the Indic Open Model License has product-hosting and derivative conditions.
+- [AI4Bharat IndicConformer-600M-Multi](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual): 22 listed Indian languages, MIT license, with access-gated files.
+- [AI4Bharat IndicSeamless](https://huggingface.co/ai4bharat/indic-seamless): not an assumed commercial choice because its model card specifies CC-BY-NC-4.0.
+
+No gated weights have been downloaded or accepted, and none of these candidates has been integrated. Verify the complete model and upstream license stack before adoption.
+
 A ready-to-import Kaggle notebook is available at [SOVEREIGN_Kaggle_GPU.ipynb](SOVEREIGN_Kaggle_GPU.ipynb); it defaults to a calibration run and keeps the full pilot separate.
 
 A bounded four-language CPU calibration mode also runs the **actual Whisper Small teacher and Whisper Base student** on small FLEURS samples. It trains for a few steps and records teacher, baseline-student and adapted-student WER/CER. It is intended to measure whether the data/model path works end-to-end on free CPU compute, not to claim useful model quality or replace the GPU pilot:
