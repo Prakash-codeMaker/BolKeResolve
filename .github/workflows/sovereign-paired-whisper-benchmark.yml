@@ -5,9 +5,7 @@ on:
     branches:
       - sovereign-multilingual-student-20270101
     paths:
-      - "research/sovereign-multilingual/paired_whisper_fleurs_benchmark.py"
       - "research/sovereign-multilingual/fleurs_benchmark_manifest_50.json"
-      - "research/sovereign-multilingual/evaluation_metrics.py"
   workflow_dispatch:
 
 permissions:
