@@ -60,10 +60,13 @@ def parse_args():
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--cpu-calibration", action="store_true",
                    help="run a small four-language Whisper Small-to-Base CPU calibration")
-    p.add_argument("--cpu-calibration-steps", type=int, default=8)
-    p.add_argument("--cpu-calibration-train-per-language", type=int, default=8)
-    p.add_argument("--cpu-calibration-validation-per-language", type=int, default=2)
-    p.add_argument("--cpu-calibration-test-per-language", type=int, default=2)
+    p.add_argument("--cpu-calibration-steps", type=int, default=32,
+                   help="training micro-steps for the bounded CPU calibration")
+    p.add_argument("--cpu-calibration-train-per-language", type=int, default=16)
+    p.add_argument("--cpu-calibration-validation-per-language", type=int, default=3)
+    p.add_argument("--cpu-calibration-test-per-language", type=int, default=3)
+    p.add_argument("--cpu-calibration-max-new-tokens", type=int, default=128)
+    p.add_argument("--cpu-calibration-output-dir", default="outputs/sovereign-multilingual-cpu-calibration-v2")
     p.add_argument("--smoke-steps", type=int, default=1,
                    help="number of tiny optimizer steps when --smoke is enabled")
     p.add_argument("--check-model-compatibility", action="store_true",
@@ -77,8 +80,9 @@ def parse_args():
             a.cpu_calibration_train_per_language,
             a.cpu_calibration_validation_per_language,
             a.cpu_calibration_test_per_language,
+            a.cpu_calibration_max_new_tokens,
         ) < 1:
-            p.error("CPU calibration step and sample counts must be positive")
+            p.error("CPU calibration step, sample counts and decode length must be positive")
         a.languages = "hi_in,bn_in,as_in,gu_in"
         a.teacher_model = "openai/whisper-small"
         a.student_model = "openai/whisper-base"
@@ -88,8 +92,8 @@ def parse_args():
         a.max_steps, a.batch_size, a.gradient_accumulation = (
             a.cpu_calibration_steps, 1, 2
         )
-        a.output_dir = "outputs/sovereign-multilingual-cpu-calibration"
-        a.max_new_tokens = 32
+        a.output_dir = a.cpu_calibration_output_dir
+        a.max_new_tokens = a.cpu_calibration_max_new_tokens
     if a.smoke:
         if a.smoke_steps < 1:
             p.error("--smoke-steps must be positive")
