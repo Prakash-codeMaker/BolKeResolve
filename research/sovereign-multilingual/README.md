@@ -42,6 +42,12 @@ python research/sovereign-multilingual/train_distill.py \
   --batch-size 2 --gradient-accumulation 4
 ```
 
+Before training, the workflow runs a lightweight preflight that downloads model configs and tokenizer/processor files (not model weights) and confirms that the default Whisper Small/Base pair has identical token IDs and compatible 80-bin input features:
+
+```bash
+python research/sovereign-multilingual/train_distill.py --check-model-compatibility
+```
+
 The CPU end-to-end smoke path uses Whisper-tiny on a tiny Hindi/Bengali sample:
 
 ```bash

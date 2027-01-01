@@ -17,7 +17,7 @@ import torch
 from datasets import Audio, load_dataset
 from peft import LoraConfig, get_peft_model
 from scipy.signal import resample_poly
-from transformers import WhisperForConditionalGeneration, WhisperProcessor
+from transformers import WhisperConfig, WhisperForConditionalGeneration, WhisperProcessor
 
 from core import (
     LANGUAGE_NAMES,
@@ -52,6 +52,8 @@ def parse_args():
     p.add_argument("--seed", type=int, default=20270101)
     p.add_argument("--output-dir", default="outputs/sovereign-multilingual-pilot")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--check-model-compatibility", action="store_true",
+                    help="check teacher/student configs and tokenizer IDs without downloading model weights")
     a = p.parse_args()
     if a.smoke:
         a.languages = "hi_in,bn_in"
@@ -79,6 +81,39 @@ def parse_args():
     if a.min_validation_wer_improvement < 0 or a.max_language_wer_regression < 0:
         p.error("validation WER gate thresholds must be non-negative")
     return a
+
+
+
+def check_model_compatibility(teacher_model, student_model):
+    """Check configs, processor frontends and token IDs without loading model weights."""
+    teacher_config = WhisperConfig.from_pretrained(teacher_model)
+    student_config = WhisperConfig.from_pretrained(student_model)
+    teacher_processor = WhisperProcessor.from_pretrained(teacher_model)
+    student_processor = WhisperProcessor.from_pretrained(student_model)
+    result = validate_distillation_compatibility(
+        teacher_mel_bins=teacher_config.num_mel_bins,
+        student_mel_bins=student_config.num_mel_bins,
+        teacher_vocab_size=teacher_config.vocab_size,
+        student_vocab_size=student_config.vocab_size,
+        teacher_token_to_id=teacher_processor.tokenizer.get_vocab(),
+        student_token_to_id=student_processor.tokenizer.get_vocab(),
+    )
+    teacher_features = teacher_processor.feature_extractor.feature_size
+    student_features = student_processor.feature_extractor.feature_size
+    if teacher_features != student_features:
+        raise RuntimeError(
+            f"teacher/student processor feature sizes differ: {teacher_features} != {student_features}"
+        )
+    if student_features != student_config.num_mel_bins:
+        raise RuntimeError(
+            "student processor feature size does not match the student model mel-bin config"
+        )
+    result.update({
+        "teacher_model": teacher_model,
+        "student_model": student_model,
+        "processor_feature_size": int(student_features),
+    })
+    return result
 
 
 def decode_audio(row):
@@ -308,6 +343,10 @@ def train(teacher, student, train_rows, processor, args, device, dtype):
 
 def main():
     args = parse_args()
+    if args.check_model_compatibility:
+        compatibility = check_model_compatibility(args.teacher_model, args.student_model)
+        print("DISTILLATION_COMPATIBILITY " + json.dumps(compatibility), flush=True)
+        return
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)

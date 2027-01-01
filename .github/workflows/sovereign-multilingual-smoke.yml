@@ -14,8 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: sovereign-multilingual-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep each commit's verification independent of stale queued runs.
+  group: sovereign-multilingual-smoke-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   cpu-smoke:
@@ -33,6 +34,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r research/sovereign-multilingual/requirements.txt pytest
+      - name: Verify default Whisper Small/Base tokenizer and frontend compatibility
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          python research/sovereign-multilingual/train_distill.py --check-model-compatibility
       - name: Syntax and unit checks
         run: |
           python -m py_compile research/sovereign-multilingual/train_distill.py
