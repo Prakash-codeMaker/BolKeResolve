@@ -16,7 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Retired duplicate; the bounded-batch workflow is the sole active benchmark.
   indicconformer-benchmark:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
