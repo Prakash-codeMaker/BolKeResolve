@@ -12,10 +12,16 @@ import hashlib
 import io
 import json
 import os
+import sys
 import time
 import unicodedata
 import urllib.request
 from pathlib import Path
+
+curator_source = os.environ.get("CURATOR_SOURCE")
+if not curator_source:
+    raise RuntimeError("CURATOR_SOURCE must point to the pinned NeMo Curator checkout")
+sys.path.insert(0, curator_source)
 
 import numpy as np
 import soundfile as sf
