@@ -98,15 +98,48 @@ The prediction CSVs show serious baseline weaknesses, not just a training issue:
 - The training loss fell from 2.346 at micro-step 1 to 1.976 at micro-step 32, but validation and test error both worsened. Lower training loss is therefore not evidence of useful generalization.
 - The workflow emitted a Whisper generation warning about a conflict between `task=transcribe` and pre-existing `forced_decoder_ids`; the attention-mask warning also appeared. These are concrete items to inspect in a generation-only diagnostic before doing more adaptation.
 
-The next experiment should be a **decoding and baseline suitability diagnostic**, not a larger training run: verify language-token IDs and forced decoder prefixes per language; compare the Transformers `language/task` route against explicit decoder prompt IDs on the same held-out clips; inspect output script and early-EOS/repetition behavior; and benchmark a language-appropriate Indic ASR baseline. Keep the existing held-out test split out of tuning and use a fresh or official benchmark split for any later final comparison.
+The next experiment is a **longer-decoding-cap diagnostic**, not another training run. The initial 128-token generation comparison is complete (see below); it is being extended to 384 tokens with per-clip token-cap hit tracking. Any future final comparison must use a fresh or official benchmark split and keep the existing test split out of tuning.
+
+### Run 5: generation-only prompt comparison at 128 tokens — completed
+
+- GitHub Actions run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53140955515
+- Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53140955515/artifacts/18401933791
+- Models: Whisper Small and Whisper Base.
+- Data: same 12 FLEURS validation clips as run 4 (3 per language); no training and no held-out test access.
+- Compared generation using the Transformers `language/task` arguments against explicit tokenizer-produced decoder prompt IDs.
+
+The two prompt methods produced identical WER, CER and script profiles for both models. This rules against a simple difference between those two generation interfaces as the explanation for the output problem; it does not prove the broader Whisper decoding stack is flawless.
+
+| Model | Macro WER | Macro CER | Expected-script letter fraction |
+|---|---:|---:|---:|
+| Whisper Small | 96.95% | 88.81% | 25% |
+| Whisper Base | 108.17% | 108.06% | 0% |
+
+On this sample, Whisper Small's expected-script output was limited to Hindi; Bengali, Assamese and Gujarati output was not in the expected script. Whisper Base had zero expected-script letter fraction across this cohort. Token IDs were checked against the tokenizer: Hindi `<|hi|>` = 50276, Bengali `<|bn|>` = 50302, Assamese `<|as|>` = 50350 and Gujarati `<|gu|>` = 50333. These tokens exist and the explicit prompt route produced no measurable change.
+
+### Run 6: 384-token generation and truncation check — in progress
+
+- GitHub Actions run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53141515581
+- This generation-only run increases the cap from 128 to 384, records decoder sequence length for each clip, and flags outputs that reach the cap.
+- It compares the same two prompt styles, both Whisper models, and the same 12-clip FLEURS validation subset. It does not train or read the test split.
+- Setup and diagnostic compilation passed; the generation comparison is still executing on the free CPU runner. No 384-token metrics are available yet.
+
+### Candidate Indic baselines to review — not integrated
+
+A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core](https://huggingface.co/bodhan-ai/indic-transcribe-core), a 1.2B FastConformer/Transformer model card listing 25 Indian languages, including all four in this pilot, with native-script output. Its published Voice of India figures are vendor-reported OIWER scores, not comparable to this project's FLEURS WER and not independently reproduced here. Access is gated and requires accepting its Indic Open Model License v1.0; the license allows internal-use modification/distillation but places conditions on third-party hosted inference and derivatives made available to others. Its upstream base-model terms must also be checked before any product use.
+
+[AI4Bharat IndicConformer-600M-Multi](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) is a second possible baseline: the model card states 22 Indian languages, including the four target languages, and an MIT license, but the files are access-gated on Hugging Face. The model card itself points users toward Indic-Transcribe as the higher-quality successor.
+
+[AI4Bharat IndicSeamless](https://huggingface.co/ai4bharat/indic-seamless) is not a default commercial candidate: its model card lists CC-BY-NC-4.0. No gated model has been downloaded, accepted, or added to the repository.
 
 ## Current state
 
 - Teacher/student compatibility preflight passes for Whisper Small/Base (80 mel bins, 51,865 vocabulary IDs and identical token-to-ID mappings).
-- The checkpoint-and-resume smoke test passes end-to-end, including the resumed step-3 to step-5 checkpoint run (CI run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53139244853).
-- CPU calibration run #1 completed but its short decode cap made its metrics unsuitable as a quality estimate.
+- Unit tests and two end-to-end checkpoint/resume smoke runs after the 448-token fix passed. Latest smoke: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53141515583.
+- CPU calibration run #1 completed but its 32-token decode cap made its metrics unsuitable as a quality estimate.
 - CPU calibration run #3 failed on a 475-token decoder target. The 448-position guard was added and unit-tested.
 - CPU calibration run #4 completed, but adaptation worsened macro validation WER by 1.35 pp and macro test WER by 3.08 pp. Promotion was correctly blocked.
-- Run #4 prediction audit found likely generation/language-prompt and baseline-suitability issues. A generation-only diagnostic is needed before another training attempt.
+- Run #5 showed identical results for `language/task` kwargs and explicit decoder prompts at 128 tokens; Whisper Small native-script fraction was 25%, and Base was 0% on the 12-clip sample.
+- Run #6 is checking whether a 384-token budget still truncates outputs; it is active and not yet producing metrics.
 - No full GPU training has been performed; no adapter has been promoted.
-- No production code, `main` branch, paid compute, live deployment or faculty outreach was touched.
+- No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
