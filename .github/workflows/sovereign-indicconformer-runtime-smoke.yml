@@ -62,7 +62,6 @@ jobs:
           report = {
               "torch": torch.__version__,
               "nemo_toolkit": importlib.metadata.version("nemo-toolkit"),
-              "nemo_curator_distribution": importlib.metadata.version("nemo-curator"),
               "curator_source_commit": "5e0163b6f5a7ab9228e51d8dea51f43c5a69190b",
               "adapter_module": IndicConformerHybridASR.__module__,
               "cuda_available": torch.cuda.is_available(),
