@@ -1,10 +1,11 @@
-"""Metrics and a masked token-logit distillation loss for shared-tokenizer ASR models."""
+"""Metrics and compatibility guards for multilingual Whisper distillation."""
 from __future__ import annotations
 import unicodedata
 import torch
 import torch.nn.functional as F
 
 LANGUAGE_NAMES = {"as_in": "assamese", "bn_in": "bengali", "gu_in": "gujarati", "hi_in": "hindi"}
+
 
 def normalize_text(text: str) -> str:
     text = unicodedata.normalize("NFC", str(text)).lower()
@@ -14,6 +15,7 @@ def normalize_text(text: str) -> str:
         kept.append(ch if ch.isspace() or category[0] in {"L", "M", "N"} else " ")
     return " ".join("".join(kept).split())
 
+
 def edit_distance(ref: list[str], hyp: list[str]) -> int:
     if len(ref) < len(hyp):
         ref, hyp = hyp, ref
@@ -21,23 +23,66 @@ def edit_distance(ref: list[str], hyp: list[str]) -> int:
     for i, a in enumerate(ref, 1):
         cur = [i]
         for j, b in enumerate(hyp, 1):
-            cur.append(min(cur[-1] + 1, prev[j] + 1, prev[j-1] + (a != b)))
+            cur.append(min(cur[-1] + 1, prev[j] + 1, prev[j - 1] + (a != b)))
         prev = cur
     return prev[-1]
+
 
 def calculate_metrics(references: list[str], hypotheses: list[str]) -> dict:
     if not references or len(references) != len(hypotheses):
         raise ValueError("references and hypotheses must be non-empty and equally sized")
     refs = [normalize_text(x) for x in references]
     hyps = [normalize_text(x) for x in hypotheses]
-    we = sum(edit_distance(a.split(), b.split()) for a, b in zip(refs, hyps))
-    ce = sum(edit_distance(list(a.replace(" ", "")), list(b.replace(" ", ""))) for a, b in zip(refs, hyps))
-    nw = sum(len(x.split()) for x in refs)
-    nc = sum(len(x.replace(" ", "")) for x in refs)
-    return {"clips": len(refs), "wer": we / max(1, nw), "cer": ce / max(1, nc)}
+    word_edits = sum(edit_distance(a.split(), b.split()) for a, b in zip(refs, hyps))
+    char_edits = sum(edit_distance(list(a.replace(" ", "")), list(b.replace(" ", ""))) for a, b in zip(refs, hyps))
+    word_count = sum(len(x.split()) for x in refs)
+    char_count = sum(len(x.replace(" ", "")) for x in refs)
+    return {
+        "clips": len(refs),
+        "wer": word_edits / max(1, word_count),
+        "cer": char_edits / max(1, char_count),
+    }
 
-def distillation_loss(student_logits: torch.Tensor, teacher_logits: torch.Tensor,
-                      labels: torch.Tensor, temperature: float) -> torch.Tensor:
+
+def validate_distillation_compatibility(
+    teacher_mel_bins: int,
+    student_mel_bins: int,
+    teacher_vocab_size: int,
+    student_vocab_size: int,
+    teacher_token_to_id: dict[str, int],
+    student_token_to_id: dict[str, int],
+) -> dict:
+    """Fail closed unless teacher/student features and every token ID align."""
+    if teacher_mel_bins != student_mel_bins:
+        raise ValueError(
+            f"teacher/student mel-bin mismatch: {teacher_mel_bins} != {student_mel_bins}; "
+            "use compatible Whisper frontends or implement explicit feature conversion"
+        )
+    if teacher_vocab_size != student_vocab_size:
+        raise ValueError(
+            f"teacher/student model vocabulary mismatch: {teacher_vocab_size} != {student_vocab_size}"
+        )
+    if len(teacher_token_to_id) != teacher_vocab_size or len(student_token_to_id) != student_vocab_size:
+        raise ValueError(
+            "tokenizer vocabulary length does not match its model config; check tokenizer/model revisions"
+        )
+    if teacher_token_to_id != student_token_to_id:
+        raise ValueError(
+            "teacher/student tokenizer token-to-ID mappings differ; logit KL cannot be aligned safely"
+        )
+    return {
+        "mel_bins": int(student_mel_bins),
+        "vocab_size": int(student_vocab_size),
+        "tokenizer_mapping_identical": True,
+    }
+
+
+def distillation_loss(
+    student_logits: torch.Tensor,
+    teacher_logits: torch.Tensor,
+    labels: torch.Tensor,
+    temperature: float,
+) -> torch.Tensor:
     if student_logits.shape != teacher_logits.shape:
         raise ValueError("teacher/student logits must have identical shapes and vocabulary")
     if temperature <= 0:
