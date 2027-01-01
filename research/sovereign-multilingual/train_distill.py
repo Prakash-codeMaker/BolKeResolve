@@ -58,11 +58,38 @@ def parse_args():
     p.add_argument("--seed", type=int, default=20270101)
     p.add_argument("--output-dir", default="outputs/sovereign-multilingual-pilot")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--cpu-calibration", action="store_true",
+                   help="run a small four-language Whisper Small-to-Base CPU calibration")
+    p.add_argument("--cpu-calibration-steps", type=int, default=8)
+    p.add_argument("--cpu-calibration-train-per-language", type=int, default=8)
+    p.add_argument("--cpu-calibration-validation-per-language", type=int, default=2)
+    p.add_argument("--cpu-calibration-test-per-language", type=int, default=2)
     p.add_argument("--smoke-steps", type=int, default=1,
                    help="number of tiny optimizer steps when --smoke is enabled")
     p.add_argument("--check-model-compatibility", action="store_true",
                     help="check teacher/student configs and tokenizer IDs without downloading model weights")
     a = p.parse_args()
+    if a.smoke and a.cpu_calibration:
+        p.error("--smoke and --cpu-calibration cannot be used together")
+    if a.cpu_calibration:
+        if min(
+            a.cpu_calibration_steps,
+            a.cpu_calibration_train_per_language,
+            a.cpu_calibration_validation_per_language,
+            a.cpu_calibration_test_per_language,
+        ) < 1:
+            p.error("CPU calibration step and sample counts must be positive")
+        a.languages = "hi_in,bn_in,as_in,gu_in"
+        a.teacher_model = "openai/whisper-small"
+        a.student_model = "openai/whisper-base"
+        a.train_per_language = a.cpu_calibration_train_per_language
+        a.validation_per_language = a.cpu_calibration_validation_per_language
+        a.test_per_language = a.cpu_calibration_test_per_language
+        a.max_steps, a.batch_size, a.gradient_accumulation = (
+            a.cpu_calibration_steps, 1, 2
+        )
+        a.output_dir = "outputs/sovereign-multilingual-cpu-calibration"
+        a.max_new_tokens = 32
     if a.smoke:
         if a.smoke_steps < 1:
             p.error("--smoke-steps must be positive")
@@ -492,8 +519,11 @@ def main():
         dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     else:
         device, dtype = torch.device("cpu"), torch.float32
-    if device.type != "cuda" and not args.smoke:
-        raise RuntimeError("Full training requires CUDA; --smoke is the only supported CPU mode.")
+    if device.type != "cuda" and not (args.smoke or args.cpu_calibration):
+        raise RuntimeError(
+            "Full training requires CUDA; use --smoke for plumbing tests or "
+            "--cpu-calibration for the bounded four-language CPU experiment."
+        )
     print(
         "ENV "
         + json.dumps(
