@@ -52,8 +52,9 @@ The pilot is deliberately limited to four languages so that quality can be asses
 
 | Resource | Requested quantity | Purpose |
 |---|---:|---|
-| GPU accelerator | 1 × NVIDIA L4.1x, 60 instance/GPU-hours | Baseline inference, teacher–student training, evaluation and one controlled repeat/ablation |
-| GPU memory | 24 GB VRAM | The portal price list identifies the L4.1x as a single-card, 24 GB instance. The pipeline is CUDA-based. Confirm provider availability and run a short memory/profile check before committing the full allocation |
+| GPU accelerator (preferred) | 1 × NVIDIA L40S.1x, up to 40 instance/GPU-hours | Baseline inference, teacher–student training, evaluation and one controlled repeat/ablation |
+| GPU memory | 48 GB VRAM | The portal price list identifies the L40S.1x as a single-card, 48 GB instance. Profile the pipeline before committing the full allocation |
+| GPU accelerator (fallback) | 1 × NVIDIA L4.1x, up to 60 instance/GPU-hours | Use if the L40S.1x is unavailable or the provider/portal BOM makes L4 more suitable; 24 GB VRAM |
 | Host CPU | 8 vCPU preferred | Audio processing, dataset streaming, evaluation and checkpoint handling |
 | Host RAM | 32 GB preferred | Cache processed feature tensors and run model/evaluation jobs |
 | Fast temporary storage | 100 GB | Model weights, dataset cache, checkpoints, logs and evaluation outputs |
@@ -70,9 +71,9 @@ The pilot is deliberately limited to four languages so that quality can be asses
 | One controlled ablation/repeat and final export checks | 8 |
 | **Total requested** | **60** |
 
-**Indicative portal-rate calculation (checked 1 January 2027):** the published price list currently shows NVIDIA L4.1x (one 24 GB GPU) at ₹44.86 per on-demand hour. At 60 instance/GPU-hours, the provisional GPU line item is **₹2,691.60** (60 × ₹44.86). This is a compute-only estimate: storage, additional platform services, taxes/fees if applicable, rate changes, provider availability and any subsidy decision are not included. Re-check the portal price calculator and the final empanelled-provider rate when preparing the actual BOM.
+**Indicative portal-rate calculation (checked 1 January 2027):** the live price list shows NVIDIA L40S.1x (one 48 GB GPU) at ₹67.50 per on-demand hour. A 40-hour profiling-and-pilot ceiling is therefore **₹2,700.00** compute-only. The same price list shows NVIDIA L4.1x (one 24 GB GPU) at ₹44.86/hour; 60 hours is **₹2,691.60** compute-only. These alternatives are close in cost; the L40S has twice the listed memory and a higher listed FP16 figure, but no speedup is assumed until measured on this workload. Prefer L40S only if available in the portal's final BOM; otherwise use L4 and recalibrate batch/accumulation settings.
 
-The 60-hour request is a planning estimate and will be refined after the initial hardware profiling. No multi-GPU allocation is requested. The applicant will set execution timeouts, save intermediate checkpoints, monitor resource usage and stop jobs when the allocated task is complete. The final payable amount depends on the selected provider, current portal rate, other services and any subsidy decision. This draft does not represent a binding quote or a commitment to purchase compute.
+These figures are compute-only estimates: storage, additional platform services, taxes/fees if applicable, rate changes, provider availability and any subsidy decision are excluded. Re-check the live calculator and final empanelled-provider rate before preparing the actual BOM. The planning ceiling will be refined after a short hardware profile. No multi-GPU allocation is requested. Intermediate checkpoints, job timeouts and usage monitoring will limit waste. This draft is not a binding quote or a commitment to purchase compute.
 
 ## Milestones and deliverables
 
@@ -98,7 +99,7 @@ No numerical WER target is promised before the baseline run. The initial CI smok
 
 - An isolated research branch contains the multilingual data pipeline, teacher–student distillation trainer, evaluation code, unit tests and smoke workflow.
 - The actual default Whisper Small/Base tokenizer and audio-front-end compatibility preflight has passed in GitHub Actions.
-- Eight unit tests and the syntax-check stage have passed in the latest CI run; the latest end-to-end smoke step is still being completed at the time this draft was prepared.
+- Ten unit tests and syntax checks have passed in the latest completed CI stages. A dedicated checkpoint/resume smoke is under verification; its outcome must be checked before citing it as passed.
 - No full GPU training has been run yet. This application seeks compute for the first real training experiment.
 
 ## IndiaAI student-category eligibility and verification route
@@ -111,9 +112,9 @@ The policy separately describes onboarding for faculty/staff who wish to act as 
 - A project request within the stated small-allocation ceiling (up to 5,000 GPU-hours and up to 50 GPUs) that does not request subsidy is routed through the ordinary eligibility-verification workflow.
 - Any request that seeks subsidy, as well as requests exceeding the stated limits, is routed to the Project Management and Evaluation Committee (PMEC) for review.
 - The policy's subsidy-cap wording is not internally consistent across the document. Do not assume a subsidy percentage. Confirm the current applicable cap and eligibility in the portal or with IndiaAI support before selecting a subsidy option.
-- A Bill of Materials must use the service codes, descriptions, units, quantities and current empanelled-provider rates published by the portal. The requested 60 GPU-hours in this draft are a planning quantity only; they are not a provider quote or a claim that the selected hardware is currently available.
+- A Bill of Materials must use the service codes, descriptions, units, quantities and current empanelled-provider rates published by the portal. The requested GPU-hours in this draft are planning quantities only; they are not a provider quote or a claim that the selected hardware is currently available.
 
-**Institutional contact request:** identify the currently appointed faculty verifier for the College of Engineering, Pune. The current IT department page lists Prof. Sonali D. Mali as Associate Professor and Head of Department. An existing IT-department contact, Dr. Priyanka Paygude, has previously offered to connect the student with CSE faculty Dr. Manisha Kasar. The student should ask for the correct institutional route; neither person's participation as the appointed verifier is assumed.
+**Institutional contact request:** identify the currently appointed faculty verifier for the College of Engineering, Pune. The student should use the institution's official process to identify its currently appointed verifier. No faculty member's participation as the appointed verifier is assumed.
 
 ## Submission checklist
 
