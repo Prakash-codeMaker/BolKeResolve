@@ -48,6 +48,33 @@ Before training, the workflow runs a lightweight preflight that downloads model 
 python research/sovereign-multilingual/train_distill.py --check-model-compatibility
 ```
 
+Training is restart-safe. Checkpoints include the LoRA adapter, optimizer, mixed-precision scaler, training history and RNG states; they are saved at optimizer boundaries. The final partial gradient-accumulation window is rescaled correctly. A resumed run must use the same model/data/language/optimizer settings, the same output directory (which contains the original baseline metrics), and a larger `--max-steps` value:
+
+```bash
+# Start or continue a run; checkpoint every 100 steps.
+python research/sovereign-multilingual/train_distill.py \
+  --languages hi_in,bn_in,as_in,gu_in \
+  --train-per-language 1500 --validation-per-language 128 \
+  --test-per-language 128 --max-steps 1500 \
+  --batch-size 2 --gradient-accumulation 4 \
+  --checkpoint-every-steps 100 \
+  --output-dir outputs/sovereign-multilingual-pilot
+
+# Resume from the latest complete checkpoint.
+python research/sovereign-multilingual/train_distill.py \
+  --languages hi_in,bn_in,as_in,gu_in \
+  --train-per-language 1500 --validation-per-language 128 \
+  --test-per-language 128 --max-steps 1500 \
+  --batch-size 2 --gradient-accumulation 4 \
+  --checkpoint-every-steps 100 \
+  --output-dir outputs/sovereign-multilingual-pilot \
+  --resume-from outputs/sovereign-multilingual-pilot/checkpoints/step-000800
+```
+
+`--max-steps` is the total target step, not the number of additional steps. Choose a checkpoint directory that exists and has a matching `trainer_state.pt` and `adapter/` subdirectory. The smoke workflow tests an actual stop-and-resume cycle.
+
+For a free-first GPU route and the current costed fallback, see [COMPUTE_RUNBOOK.md](COMPUTE_RUNBOOK.md).
+
 The CPU end-to-end smoke path uses Whisper-tiny on a tiny Hindi/Bengali sample:
 
 ```bash
