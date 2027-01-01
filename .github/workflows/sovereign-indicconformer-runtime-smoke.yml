@@ -6,6 +6,8 @@ on:
       - sovereign-multilingual-student-20270101
     paths:
       - ".github/workflows/sovereign-indicconformer-runtime-smoke.yml"
+      - "research/sovereign-multilingual/indicconformer_fleurs_smoke.py"
+      - "research/sovereign-multilingual/core.py"
   workflow_dispatch:
 
 permissions:
@@ -74,3 +76,24 @@ jobs:
               raise SystemExit("NeMo ASRModel.restore_from is unavailable")
           print("INDICCONFORMER_RUNTIME_SMOKE " + json.dumps(report))
           PY
+      - name: Compile the validation-only CTC baseline
+        run: |
+          python -m py_compile research/sovereign-multilingual/indicconformer_fleurs_smoke.py
+      - name: Download the official checkpoint and run four-language FLEURS validation
+        env:
+          CURATOR_SOURCE: ${{ runner.temp }}/NeMo-Curator
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+          OMP_NUM_THREADS: "4"
+          OPENBLAS_NUM_THREADS: "4"
+          TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
+        run: |
+          python research/sovereign-multilingual/indicconformer_fleurs_smoke.py
+      - name: Upload metrics and text predictions only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-indicconformer-fleurs-validation-${{ github.run_id }}
+          path: outputs/sovereign-indicconformer-fleurs/
+          if-no-files-found: warn
+          retention-days: 14
