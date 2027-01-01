@@ -28,17 +28,17 @@ Validation improvement was 0.00 absolute WER, so `release_gate_passed=false`. Th
 
 The initial CPU calibration constrained generation to 32 new tokens. The reviewed prediction CSVs show many transcripts truncated after only a small prefix. The validation/test sample is also only two utterances per language. These conditions make the absolute error rates dominated by decode truncation and sampling noise. The run verifies training/evaluation mechanics, not useful ASR quality.
 
-### Corrective experiment: Run 2
+### Corrective experiment: Run 3
 
-The second run fixes the truncated decoding preset and improves sample coverage:
+A second attempt (run #2) was superseded by the workflow update before its training step began; it was cancelled and produced no calibration output. The corrected run #3 fixes the truncated decoding preset and improves sample coverage:
 - 128 maximum new tokens;
 - 16 training clips, 3 validation clips and 3 test clips per language;
 - 32 training micro-steps;
 - separate output folder: `outputs/sovereign-multilingual-cpu-calibration-v2`.
 
-Live run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53138302479
+Live run #3: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53138316808
 
-Run 2 remains a bounded CPU calibration, not the full GPU pilot. Even if it completes, its sample size is too small for a publishable quality claim. Its purpose is to check whether the earlier extreme WER was principally caused by the decode cap, then decide what to benchmark next.
+At the latest check on 1 January 2027, run #3 had passed environment installation and Small/Base compatibility, and was still executing the calibration step. No run #3 metrics or artifact were available yet. It remains a bounded CPU calibration, not the full GPU pilot. Even if it completes, its sample size is too small for a publishable quality claim. Its purpose is to test whether the first run's extreme WER was principally caused by the decode cap, then decide what to benchmark next.
 
 ## Current state
 
