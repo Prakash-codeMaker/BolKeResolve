@@ -24,11 +24,12 @@ from evaluation_metrics import score_predictions, paired_bootstrap_delta
 SAMPLE_RATE = 16_000
 MAX_NEW_TOKENS = 384
 LANGUAGES = [
-    ("as_in", "as", "BENGALI", ["1599", "1551", "1617"]),
-    ("bn_in", "bn", "BENGALI", ["1597", "1592", "1534"]),
-    ("gu_in", "gu", "GUJARATI", ["1562", "1559", "1516"]),
-    ("hi_in", "hi", "DEVANAGARI", ["1607", "1593", "1524"]),
+    ("as_in", "as", "BENGALI"),
+    ("bn_in", "bn", "BENGALI"),
+    ("gu_in", "gu", "GUJARATI"),
+    ("hi_in", "hi", "DEVANAGARI"),
 ]
+MANIFEST_PATH = Path("research/sovereign-multilingual/fleurs_benchmark_manifest_50.json")
 
 
 def decode_audio(row: dict) -> np.ndarray:
@@ -206,7 +207,10 @@ def evaluate_model(model_name: str, processor: WhisperProcessor, rows: list[dict
             fieldnames=[
                 "model", "language", "config", "sample_id", "reference",
                 "hypothesis", "dominant_script", "expected_script_fraction",
-                "decoder_sequence_tokens", "near_token_cap",
+                "letter_count", "script_pass", "empty_prediction", "word_edits",
+                "reference_words", "char_edits", "reference_chars",
+                "utterance_wer", "utterance_cer", "decoder_sequence_tokens",
+                "near_token_cap",
             ],
         )
         writer.writeheader()
@@ -217,21 +221,25 @@ def evaluate_model(model_name: str, processor: WhisperProcessor, rows: list[dict
 
 def main():
     torch.set_num_threads(min(2, os.cpu_count() or 2))
-    out_dir = Path("outputs/sovereign-paired-whisper")
+    out_dir = Path("outputs/sovereign-paired-whisper-50")
     out_dir.mkdir(parents=True, exist_ok=True)
     processor = WhisperProcessor.from_pretrained("openai/whisper-base")
-    rows = load_exact_validation_samples(processor)
+    rows, manifest = load_exact_validation_samples(processor)
     summaries = []
     for model_name in ["openai/whisper-small", "openai/whisper-base"]:
         summaries.append(evaluate_model(model_name, processor, rows, out_dir))
+    small_rows = list(csv.DictReader((out_dir / "whisper-small_predictions.csv").open(encoding="utf-8")))
+    base_rows = list(csv.DictReader((out_dir / "whisper-base_predictions.csv").open(encoding="utf-8")))
+    whisper_pair_delta = paired_bootstrap_delta(small_rows, base_rows, ["as", "bn", "gu", "hi"], bootstrap_replicates=2000)
     combined = {
         "status": "completed",
         "dataset": "google/fleurs",
         "split": "validation",
         "total_clips": len(rows),
-        "sample_ids": {config: ids for config, _, _, ids in LANGUAGES},
+        "clips_per_language": 50,
+        "sample_manifest": manifest,
         "results": summaries,
-        "note": "Exact same 12 clips as IndicConformer run #53161431148.",
+        "note": "Exact same frozen 200-clip manifest as the IndicConformer 50-per-language run.",
     }
     (out_dir / "paired_summary.json").write_text(
         json.dumps(combined, ensure_ascii=False, indent=2), encoding="utf-8"
