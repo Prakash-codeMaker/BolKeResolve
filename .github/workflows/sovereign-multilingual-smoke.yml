@@ -1,0 +1,55 @@
+name: SOVEREIGN multilingual distillation pipeline smoke test
+
+on:
+  push:
+    branches:
+      - sovereign-multilingual-student-20270101
+    paths:
+      - "research/sovereign-multilingual/**"
+      - "tests/test_sovereign_multilingual.py"
+      - ".github/workflows/sovereign-multilingual-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-multilingual-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpu-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: research/sovereign-multilingual/requirements.txt
+      - name: Install CPU PyTorch and dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r research/sovereign-multilingual/requirements.txt pytest
+      - name: Syntax and unit checks
+        run: |
+          python -m py_compile research/sovereign-multilingual/train_distill.py
+          python -m pytest -q tests/test_sovereign_multilingual.py
+      - name: Run tiny Hindi/Bengali end-to-end training smoke
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          python research/sovereign-multilingual/train_distill.py --smoke
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-multilingual-smoke-${{ github.run_id }}
+          path: outputs/sovereign-multilingual-smoke/
+          if-no-files-found: warn
+          retention-days: 14
