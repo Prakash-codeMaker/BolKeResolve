@@ -108,6 +108,8 @@ The next work should prioritize a substantially larger, speaker-diverse Indic co
 
 The dataset card lists CC BY 4.0 and supports streaming, but access requires an authenticated Hugging Face token and acceptance of the repository conditions. No acceptance or download has been performed. Before training, verify transcript-field semantics, verification reports and speaker separation. See [INDICVOICES_DATA_AUDIT.md](INDICVOICES_DATA_AUDIT.md) for the data, access, split and license audit.
 
+**IndicConformer runtime status:** the official AI4Bharat hybrid adapter now imports successfully on a CPU runner with NeMo 2.7.2 and its required multi-softmax compatibility patches. The four target language codes pass the loader check. A validation-only CTC baseline is now running on 12 FLEURS validation clips (3 per language): [workflow run](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53148199525). The run has passed dependency setup, adapter verification and script compilation; model download/load/inference is still active, so there are no IndicConformer WER/CER results yet. See [CALIBRATION_REPORT_20270101.md](CALIBRATION_REPORT_20270101.md) for the run details. This is a small baseline pilot only, not a statistically powered benchmark.
+
 Candidates currently under review:
 - [Bodhan AI / AI4Bharat Indic-Transcribe-core](https://huggingface.co/bodhan-ai/indic-transcribe-core): 25 listed languages including this cohort, native-script output; access is gated and the Indic Open Model License has product-hosting and derivative conditions.
 - [AI4Bharat IndicConformer-600M-Multi](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual): 22 listed Indian languages, MIT license, with access-gated files.
