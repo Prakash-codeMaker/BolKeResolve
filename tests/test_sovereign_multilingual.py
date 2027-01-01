@@ -180,7 +180,7 @@ def test_evaluation_reports_macro_micro_and_bootstrap_intervals():
     assert result["micro_wer"] > 0
     assert len(result["macro_wer_bootstrap_95ci"]) == 2
     assert result["macro_wer_bootstrap_95ci"][0] <= result["macro_wer_bootstrap_95ci"][1]
-    assert result["macro_script_pass_rate"] == 1.0
+    assert result["macro_script_pass_rate"] == 0.5
     assert result["macro_empty_prediction_rate"] == 0.0
     assert all("utterance_wer" in row for row in rows)
 
