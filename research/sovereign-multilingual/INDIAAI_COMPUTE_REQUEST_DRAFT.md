@@ -52,8 +52,8 @@ The pilot is deliberately limited to four languages so that quality can be asses
 
 | Resource | Requested quantity | Purpose |
 |---|---:|---|
-| GPU accelerator | 1 GPU, 60 GPU-hours total | Baseline inference, teacher–student training, evaluation and one controlled repeat/ablation |
-| GPU memory | 24 GB VRAM preferred | Run the Whisper Small teacher and Whisper Base LoRA student on one accelerator; final requirement to be confirmed by a short profiling run |
+| GPU accelerator | 1 × NVIDIA L4.1x, 60 instance/GPU-hours | Baseline inference, teacher–student training, evaluation and one controlled repeat/ablation |
+| GPU memory | 24 GB VRAM | The portal price list identifies the L4.1x as a single-card, 24 GB instance. The pipeline is CUDA-based. Confirm provider availability and run a short memory/profile check before committing the full allocation |
 | Host CPU | 8 vCPU preferred | Audio processing, dataset streaming, evaluation and checkpoint handling |
 | Host RAM | 32 GB preferred | Cache processed feature tensors and run model/evaluation jobs |
 | Fast temporary storage | 100 GB | Model weights, dataset cache, checkpoints, logs and evaluation outputs |
@@ -70,7 +70,9 @@ The pilot is deliberately limited to four languages so that quality can be asses
 | One controlled ablation/repeat and final export checks | 8 |
 | **Total requested** | **60** |
 
-The 60-hour request is a planning estimate and will be refined after the initial hardware profiling. No multi-GPU allocation is requested. The applicant will set execution timeouts, save intermediate checkpoints, monitor resource usage and stop jobs when the allocated task is complete. The final bill will depend on the empanelled provider and the portal's approved rate/subsidy; this draft does not represent a price quote.
+**Indicative portal-rate calculation (checked 1 January 2027):** the published price list currently shows NVIDIA L4.1x (one 24 GB GPU) at ₹44.86 per on-demand hour. At 60 instance/GPU-hours, the provisional GPU line item is **₹2,691.60** (60 × ₹44.86). This is a compute-only estimate: storage, additional platform services, taxes/fees if applicable, rate changes, provider availability and any subsidy decision are not included. Re-check the portal price calculator and the final empanelled-provider rate when preparing the actual BOM.
+
+The 60-hour request is a planning estimate and will be refined after the initial hardware profiling. No multi-GPU allocation is requested. The applicant will set execution timeouts, save intermediate checkpoints, monitor resource usage and stop jobs when the allocated task is complete. The final payable amount depends on the selected provider, current portal rate, other services and any subsidy decision. This draft does not represent a binding quote or a commitment to purchase compute.
 
 ## Milestones and deliverables
 
@@ -129,6 +131,8 @@ The policy separately describes onboarding for faculty/staff who wish to act as 
 - IndiaAI Compute Portal: https://compute.indiaai.gov.in/
 - Portal registration and eligibility FAQ: https://compute.indiaai.gov.in/login
 - IndiaAI Compute End-User Policy: https://www.compute.indiaai.gov.in/files/end-user-policy.pdf
+- IndiaAI live price list: https://compute.indiaai.gov.in/pricelist
+- IndiaAI price calculator: https://compute.indiaai.gov.in/indiaaipricecalculator
 - Hugging Face Whisper Small: https://huggingface.co/openai/whisper-small
 - Hugging Face Whisper Base: https://huggingface.co/openai/whisper-base
 - Google FLEURS dataset: https://huggingface.co/datasets/google/fleurs
