@@ -15,8 +15,8 @@ permissions:
 
 concurrency:
   # Keep each commit's verification independent of stale queued runs.
-  group: sovereign-multilingual-smoke-${{ github.sha }}
-  cancel-in-progress: false
+  group: sovereign-multilingual-smoke
+  cancel-in-progress: true
 
 jobs:
   cpu-smoke:
