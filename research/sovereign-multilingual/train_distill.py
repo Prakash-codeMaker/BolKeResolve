@@ -23,6 +23,7 @@ from transformers import WhisperConfig, WhisperForConditionalGeneration, Whisper
 from core import (
     LANGUAGE_NAMES,
     calculate_metrics,
+    clamp_whisper_label_tokens,
     distillation_loss,
     gradient_accumulation_correction,
     validate_distillation_compatibility,
@@ -202,6 +203,9 @@ def load_split(config, split, limit, seed, processor):
         labels = tokenizer(text).input_ids
         if labels and labels[0] == tokenizer.bos_token_id:
             labels = labels[1:]
+        # Keep full text in `reference` for evaluation, but cap decoder targets
+        # to Whisper's 448 positions and retain the terminal token (EOT).
+        labels = clamp_whisper_label_tokens(labels, max_target_positions=448)
         if labels:
             rows.append(
                 {
@@ -346,6 +350,7 @@ def _checkpoint_run_config(args):
         "ce_weight": args.ce_weight,
         "lora_r": args.lora_r,
         "seed": args.seed,
+        "max_new_tokens": args.max_new_tokens,
     }
 
 
@@ -499,7 +504,7 @@ def train(teacher, student, train_rows, processor, args, device, dtype, out, res
         if step == 1 or step % 25 == 0 or step == args.max_steps:
             print("TRAIN " + json.dumps(item), flush=True)
         if optimizer_step and (
-            step % args.checkpoint_every_steps == 0 or step == args.max_steps
+            (step - start_step) % args.checkpoint_every_steps == 0 or step == args.max_steps
         ):
             save_training_checkpoint(
                 student, optimizer, scaler, step, history, rng, args, out
