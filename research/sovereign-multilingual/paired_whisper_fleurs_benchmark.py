@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -31,6 +32,23 @@ LANGUAGES = [
     ("hi_in", "hi", "DEVANAGARI"),
 ]
 MANIFEST_PATH = Path("research/sovereign-multilingual/fleurs_benchmark_manifest_50.json")
+
+
+def stable_sample_id(row: dict) -> str:
+    audio = row.get("audio") or {}
+    payload = audio.get("bytes")
+    if payload is not None:
+        digest = hashlib.sha256(payload).hexdigest()[:20]
+    else:
+        source_path = audio.get("path")
+        if not source_path:
+            raise RuntimeError("FLEURS row has neither audio bytes nor a source path")
+        path = Path(str(source_path))
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:20]
+        else:
+            digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:20]
+    return f"{row.get('id', '')}:{digest}"
 
 
 def decode_audio(row: dict) -> np.ndarray:
@@ -72,6 +90,7 @@ def load_exact_validation_samples(processor: WhisperProcessor) -> tuple[list[dic
         if len(ids) != 50 or len(set(ids)) != 50:
             raise ValueError(f"{config}: expected exactly 50 unique IDs in the frozen manifest")
         wanted = set(ids)
+        wanted_raw_ids = {sample_id.split(":", 1)[0] for sample_id in wanted}
         found: dict[str, dict] = {}
         stream = load_dataset(
             "google/fleurs",
@@ -82,7 +101,9 @@ def load_exact_validation_samples(processor: WhisperProcessor) -> tuple[list[dic
         )
         stream = stream.cast_column("audio", Audio(decode=False))
         for item in stream:
-            sample_id = str(item.get("id", ""))
+            if str(item.get("id", "")) not in wanted_raw_ids:
+                continue
+            sample_id = stable_sample_id(item)
             if sample_id not in wanted:
                 continue
             reference = (item.get("transcription") or "").strip()
