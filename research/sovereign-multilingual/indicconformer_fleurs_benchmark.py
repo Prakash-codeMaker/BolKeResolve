@@ -40,12 +40,31 @@ MODEL_BYTES_EXPECTED = 2_519_951_360
 SAMPLE_RATE = 16_000
 SEED = 20_270_101
 SAMPLES_PER_LANGUAGE = 50
+FLEURS_REVISION = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
 LANGUAGES = [
     ("as_in", "as", "BENGALI"),
     ("bn_in", "bn", "BENGALI"),
     ("gu_in", "gu", "GUJARATI"),
     ("hi_in", "hi", "DEVANAGARI"),
 ]
+
+
+
+def stable_sample_id(row: dict) -> str:
+    audio = row.get("audio") or {}
+    payload = audio.get("bytes")
+    if payload is not None:
+        digest = hashlib.sha256(payload).hexdigest()[:20]
+    else:
+        source_path = audio.get("path")
+        if not source_path:
+            raise RuntimeError("FLEURS row has neither audio bytes nor a source path")
+        path = Path(str(source_path))
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:20]
+        else:
+            digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:20]
+    return f"{row.get('id', '')}:{digest}"
 
 
 def sha256_file(path: Path) -> str:
@@ -146,7 +165,7 @@ def decode_audio(row: dict) -> np.ndarray | None:
 def load_validation_samples():
     rows = []
     for index, (config, lang_code, expected_script) in enumerate(LANGUAGES):
-        dataset = load_dataset(DATASET, config, split="validation", streaming=True)
+        dataset = load_dataset(DATASET, config, split="validation", streaming=True, revision=FLEURS_REVISION)
         dataset = dataset.shuffle(
             seed=SEED + 100 + index,
             buffer_size=max(512, min(2048, SAMPLES_PER_LANGUAGE * 4)),
@@ -165,7 +184,7 @@ def load_validation_samples():
                     "reference": reference,
                     "waveform": waveform,
                     "sample_rate": SAMPLE_RATE,
-                    "sample_id": str(item.get("id", "")),
+                    "sample_id": stable_sample_id(item),
                     "expected_script": expected_script,
                 }
             )
@@ -305,6 +324,7 @@ def main() -> None:
 
     sample_manifest = {
         "dataset": DATASET,
+        "dataset_revision": FLEURS_REVISION,
         "split": "validation",
         "seed": SEED,
         "shuffle_buffer_size": max(512, min(2048, SAMPLES_PER_LANGUAGE * 4)),
