@@ -230,6 +230,26 @@ Whisper Small decode time was 51.38 seconds for the 12 clips; Whisper Base was 1
 
 No model is promoted. A larger, speaker-diverse evaluation and a separate untouched test benchmark are still required before any release or training decision.
 
+### Expanded 200-clip benchmark — in progress
+
+The 12-clip pilot was useful for choosing a baseline, but its confidence is limited. The next benchmark round expands to 50 clips per language (200 total) and introduces:
+- deterministic FLEURS validation sampling with a frozen JSON ID manifest;
+- identical clip IDs across IndicConformer, Whisper Small and Whisper Base;
+- both equal-language macro and pooled micro WER/CER;
+- 2,000-resample, per-language stratified bootstrap 95% confidence intervals;
+- expected-script letter fraction, per-utterance script-pass rate and empty-output rate;
+- per-utterance WER/CER and reference token/character counts.
+
+IndicConformer benchmark workflow #53165740051:
+https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53165740051
+
+It passed NeMo 2.7.2 installation, pinned adapter checkout, Python compilation and checkpoint-cache restoration. The 50-per-language CTC inference stage is active. No expanded metrics or sample manifest are available yet.
+
+The paired Whisper workflow was intentionally blocked by its preflight because the frozen manifest had not yet been produced:
+https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53165765002
+
+Once run #53165740051 uploads the manifest, commit that exact manifest to `fleurs_benchmark_manifest_50.json`; the paired workflow will then evaluate Small/Base on those exact 200 clips. The first guard failure is expected and did not load Whisper weights or run inference.
+
 ## Current state
 
 - Teacher/student compatibility preflight passes for Whisper Small/Base (80 mel bins, 51,865 vocabulary IDs and identical token-to-ID mappings).
@@ -244,5 +264,6 @@ No model is promoted. A larger, speaker-diverse evaluation and a separate untouc
 - The first IndicConformer attempt #53148199525 downloaded the checkpoint but stopped before inference on invalid FLEURS config IDs. These are corrected.
 - IndicConformer 600M CTC baseline run #53161431148 completed on 12 FLEURS validation clips: macro WER 13.74%, CER 4.62%, and 100% expected-script fraction. This is a small pilot, not a statistically reliable benchmark. Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148/artifacts/18410322409.
 - Exact-clip Whisper Small/Base comparison completed on the same 12 IDs (workflow #53162420983): Whisper Small macro WER 93.11%, Base 109.72%, versus IndicConformer 13.74%; expected-script fraction 25% and 0% for Whisper, 100% for IndicConformer. This is encouraging but only a 12-clip validation pilot.
+- Expanded 200-clip IndicConformer benchmark is active on FLEURS validation (50 per language) with bootstrap and native-script metrics; paired Whisper run is gated on its frozen manifest.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
