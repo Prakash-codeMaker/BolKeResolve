@@ -34,7 +34,7 @@ LANGUAGE_SHORT = {
 LANGUAGES = ["hi_in", "bn_in", "as_in", "gu_in"]
 SEED = 20270101
 SAMPLES_PER_LANGUAGE = 3
-MAX_NEW_TOKENS = 128
+MAX_NEW_TOKENS = 384
 
 
 def dominant_script(text: str) -> str:
@@ -114,6 +114,7 @@ def run_generation(model, processor, rows, method: str, device):
         hypothesis = processor.tokenizer.batch_decode(
             generated, skip_special_tokens=True
         )[0].strip()
+        sequence_tokens = int(generated.shape[-1])
         predictions.append({
             "language": row["language"],
             "reference": row["reference"],
@@ -122,6 +123,8 @@ def run_generation(model, processor, rows, method: str, device):
             "expected_script_fraction": script_fraction(
                 hypothesis, LANGUAGE_SCRIPT[row["language"]]
             ),
+            "decoder_sequence_tokens": sequence_tokens,
+            "near_token_cap": sequence_tokens >= MAX_NEW_TOKENS + 1,
         })
     return predictions
 
@@ -140,6 +143,12 @@ def summarize(predictions, model_name, method):
                 [x["expected_script_fraction"] for x in items]
             )),
             "dominant_scripts": [x["dominant_script"] for x in items],
+            "near_token_cap_fraction": float(np.mean(
+                [x["near_token_cap"] for x in items]
+            )),
+            "mean_decoder_sequence_tokens": float(np.mean(
+                [x["decoder_sequence_tokens"] for x in items]
+            )),
         }
     return {
         "model": model_name,
@@ -149,6 +158,9 @@ def summarize(predictions, model_name, method):
         "macro_cer": float(np.mean([x["cer"] for x in per_language.values()])),
         "macro_expected_script_fraction": float(np.mean([
             x["expected_script_fraction"] for x in per_language.values()
+        ])),
+        "macro_near_token_cap_fraction": float(np.mean([
+            x["near_token_cap_fraction"] for x in per_language.values()
         ])),
         "per_language": per_language,
     }
@@ -212,6 +224,7 @@ def main():
                     fieldnames=[
                         "language", "reference", "hypothesis",
                         "dominant_script", "expected_script_fraction",
+                        "decoder_sequence_tokens", "near_token_cap",
                     ],
                 )
                 writer.writeheader()
@@ -230,7 +243,8 @@ def main():
         "results": results,
         "note": (
             "Generation-only diagnostic; no training. The FLEURS validation subset "
-            "is used for prompt debugging and must not be treated as a final benchmark."
+            "is used to test decoder prompt behavior and the 384-token decode cap. "
+            "It is not a final benchmark."
         ),
     }
     (out / "generation_diagnostic.json").write_text(
