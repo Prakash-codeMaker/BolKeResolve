@@ -18,7 +18,8 @@ from datasets import Audio, load_dataset
 from scipy.signal import resample_poly
 from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
-from core import LANGUAGE_NAMES, calculate_metrics
+from core import LANGUAGE_NAMES
+from evaluation_metrics import score_predictions, paired_bootstrap_delta
 
 SAMPLE_RATE = 16_000
 MAX_NEW_TOKENS = 384
@@ -172,48 +173,26 @@ def evaluate_model(model_name: str, processor: WhisperProcessor, rows: list[dict
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    per_language = {}
-    for _, lang_code, _, _ in LANGUAGES:
-        subset = [row for row in predictions if row["language"] == lang_code]
-        metrics = calculate_metrics(
-            [row["reference"] for row in subset],
-            [row["hypothesis"] for row in subset],
-        )
-        per_language[lang_code] = {
-            **metrics,
-            "expected_script_fraction": float(np.mean(
-                [row["expected_script_fraction"] for row in subset]
-            )),
-            "dominant_scripts": [row["dominant_script"] for row in subset],
-            "near_token_cap_fraction": float(np.mean(
-                [row["near_token_cap"] for row in subset]
-            )),
-        }
-
+    summary_scores = score_predictions(
+        predictions,
+        ["as", "bn", "gu", "hi"],
+        bootstrap_replicates=2000,
+        bootstrap_seed=20270101,
+    )
     summary = {
         "model": model_name,
         "dataset": "google/fleurs",
         "split": "validation",
-        "total_clips": len(predictions),
-        "clips_per_language": 3,
+        "clips_per_language": 50,
         "max_new_tokens": MAX_NEW_TOKENS,
         "model_load_seconds": round(load_seconds, 2),
         "decode_seconds": round(decode_seconds, 2),
-        "macro_wer": float(np.mean([x["wer"] for x in per_language.values()])),
-        "macro_cer": float(np.mean([x["cer"] for x in per_language.values()])),
-        "macro_expected_script_fraction": float(np.mean([
-            x["expected_script_fraction"] for x in per_language.values()
-        ])),
-        "macro_near_token_cap_fraction": float(np.mean([
-            x["near_token_cap_fraction"] for x in per_language.values()
-        ])),
-        "per_language": per_language,
-        "sample_ids": {
-            config: ids for config, _, _, ids in LANGUAGES
-        },
+        **summary_scores,
+        "sample_manifest": MANIFEST_PATH.as_posix(),
         "note": (
-            "Paired comparison: these exact sample IDs were transcribed by the "
-            "IndicConformer run. FLEURS validation only; not a final benchmark."
+            "Paired comparison uses the frozen 200-utterance FLEURS validation manifest "
+            "used by IndicConformer. Bootstrap intervals resample utterances within "
+            "language; this is not a held-out test benchmark."
         ),
     }
     (out_dir / f"{model_name.rsplit('/', 1)[-1]}_summary.json").write_text(
