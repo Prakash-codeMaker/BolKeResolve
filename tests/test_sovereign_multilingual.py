@@ -126,3 +126,75 @@ def test_whisper_label_truncation_rejects_impossible_decoder_limit():
         assert "at least 2" in str(error)
     else:
         raise AssertionError("decoder limit must leave room for a content token and terminal token")
+
+
+
+# Load the evaluation helpers against the same project normalization implementation.
+METRICS_SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "research"
+    / "sovereign-multilingual"
+    / "evaluation_metrics.py"
+)
+sys.modules["core"] = MODULE
+METRICS_SPEC = importlib.util.spec_from_file_location("sovereign_evaluation_metrics", METRICS_SCRIPT)
+METRICS = importlib.util.module_from_spec(METRICS_SPEC)
+sys.modules[METRICS_SPEC.name] = METRICS
+METRICS_SPEC.loader.exec_module(METRICS)
+
+
+def _synthetic_multilingual_predictions(hypothesis_suffix=""):
+    examples = []
+    script_text = {
+        "as": ("অসমীয়া ভাষা", "BENGALI"),
+        "bn": ("বাংলা ভাষা", "BENGALI"),
+        "gu": ("ગુજરાતી ભાષા", "GUJARATI"),
+        "hi": ("हिन्दी भाषा", "DEVANAGARI"),
+    }
+    for language, (text, _) in script_text.items():
+        config = {"as": "as_in", "bn": "bn_in", "gu": "gu_in", "hi": "hi_in"}[language]
+        examples.append({
+            "language": language,
+            "config": config,
+            "sample_id": "1",
+            "reference": text,
+            "hypothesis": text + hypothesis_suffix,
+        })
+        examples.append({
+            "language": language,
+            "config": config,
+            "sample_id": "2",
+            "reference": text,
+            "hypothesis": text,
+        })
+    return examples
+
+
+def test_evaluation_reports_macro_micro_and_bootstrap_intervals():
+    rows = _synthetic_multilingual_predictions(" extra")
+    result = METRICS.score_predictions(
+        rows, ["as", "bn", "gu", "hi"], bootstrap_replicates=100, bootstrap_seed=7
+    )
+    assert result["clips"] == 8
+    assert result["macro_wer"] > 0
+    assert result["micro_wer"] > 0
+    assert len(result["macro_wer_bootstrap_95ci"]) == 2
+    assert result["macro_wer_bootstrap_95ci"][0] <= result["macro_wer_bootstrap_95ci"][1]
+    assert result["macro_script_pass_rate"] == 1.0
+    assert result["macro_empty_prediction_rate"] == 0.0
+    assert all("utterance_wer" in row for row in rows)
+
+
+def test_paired_bootstrap_detects_better_system_on_identical_clips():
+    better = _synthetic_multilingual_predictions()
+    worse = _synthetic_multilingual_predictions(" wrong")
+    result = METRICS.paired_bootstrap_delta(
+        better,
+        worse,
+        ["as", "bn", "gu", "hi"],
+        bootstrap_replicates=100,
+        bootstrap_seed=9,
+    )
+    assert result["macro_wer_delta_a_minus_b"] < 0
+    assert result["bootstrap_95ci"][1] < 0
+    assert result["probability_a_has_lower_macro_wer"] > 0.95
