@@ -8,7 +8,6 @@ on:
       - "research/sovereign-multilingual/paired_whisper_fleurs_benchmark.py"
       - "research/sovereign-multilingual/fleurs_benchmark_manifest_50.json"
       - "research/sovereign-multilingual/evaluation_metrics.py"
-      - ".github/workflows/sovereign-paired-whisper-benchmark.yml"
   workflow_dispatch:
 
 permissions:
