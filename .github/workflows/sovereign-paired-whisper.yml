@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      HF_HOME: ${{ runner.temp }}/hf
       HF_HUB_DISABLE_TELEMETRY: "1"
       TOKENIZERS_PARALLELISM: "false"
       OMP_NUM_THREADS: "2"
@@ -50,6 +49,8 @@ jobs:
         run: |
           python -m py_compile research/sovereign-multilingual/paired_whisper_fleurs.py
       - name: Evaluate Whisper Small and Base on exact IndicConformer clips
+        env:
+          HF_HOME: ${{ runner.temp }}/hf
         run: |
           python research/sovereign-multilingual/paired_whisper_fleurs.py
       - name: Upload paired metrics and text predictions only
