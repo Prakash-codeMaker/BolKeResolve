@@ -93,9 +93,22 @@ python research/sovereign-multilingual/diagnose_generation.py
 
 The current diagnostic script uses 384 new tokens and validation clips only. It performs no training and does not access the held-out test split. The completed run is [GitHub Actions run #6](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53141515581).
 
-## Candidate Indic baselines
+## Candidate data and Indic baselines
 
-The next baseline review should prioritize native-script Indic ASR rather than further Whisper Base LoRA tuning. Candidates currently under review:
+The next work should prioritize a substantially larger, speaker-diverse Indic corpus and a native-script Indic ASR comparator rather than further Whisper Base LoRA tuning.
+
+**Primary data lead: [AI4Bharat IndicVoices](https://huggingface.co/datasets/ai4bharat/IndicVoices).** Its current dataset card lists 23.7K hours of audio, 11.2K transcribed hours, 51K speakers, 400+ districts and 22 languages, with read, extempore and conversational material. The four pilot configurations expose these published train/valid example counts:
+
+| Language | Train examples | Valid examples |
+|---|---:|---:|
+| Assamese | 469,187 | 5,062 |
+| Bengali | 335,367 | 4,009 |
+| Gujarati | 216,331 | 2,970 |
+| Hindi | 445,160 | 5,530 |
+
+The dataset card lists CC BY 4.0 and supports streaming, but access requires an authenticated Hugging Face token and acceptance of the repository conditions. No acceptance or download has been performed. Before training, verify transcript-field semantics, verification reports and speaker separation. See [INDICVOICES_DATA_AUDIT.md](INDICVOICES_DATA_AUDIT.md) for the data, access, split and license audit.
+
+Candidates currently under review:
 - [Bodhan AI / AI4Bharat Indic-Transcribe-core](https://huggingface.co/bodhan-ai/indic-transcribe-core): 25 listed languages including this cohort, native-script output; access is gated and the Indic Open Model License has product-hosting and derivative conditions.
 - [AI4Bharat IndicConformer-600M-Multi](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual): 22 listed Indian languages, MIT license, with access-gated files.
 - [AI4Bharat IndicSeamless](https://huggingface.co/ai4bharat/indic-seamless): not an assumed commercial choice because its model card specifies CC-BY-NC-4.0.
