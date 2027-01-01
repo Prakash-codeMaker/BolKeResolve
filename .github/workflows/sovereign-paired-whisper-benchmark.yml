@@ -52,6 +52,8 @@ jobs:
           path = Path("research/sovereign-multilingual/fleurs_benchmark_manifest_50.json")
           manifest = json.loads(path.read_text(encoding="utf-8"))
           required = {"as_in", "bn_in", "gu_in", "hi_in"}
+          if manifest.get("dataset_revision") != "70bb2e84b976b7e960aa89f1c648e09c59f894dd":
+              raise SystemExit("Manifest must pin the verified google/fleurs revision")
           if set(manifest.get("sample_ids", {})) != required:
               raise SystemExit("Manifest must contain exactly as_in, bn_in, gu_in and hi_in")
           for language, ids in manifest["sample_ids"].items():
