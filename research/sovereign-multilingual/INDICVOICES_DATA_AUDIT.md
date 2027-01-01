@@ -54,6 +54,39 @@ If the provider's existing train/valid speaker separation is not guaranteed, cre
 
 No token, gate acceptance, or download was attempted in this audit. Do not bypass the gate or use an unapproved mirror.
 
+## Additional rights-aware speech-data leads
+
+### Mozilla Common Voice 28.0 — useful three-language supplement
+
+The Mozilla Data Collective catalogue lists Common Voice Scripted Speech 28.0 datasets for Assamese, Bengali and Hindi, with CC0-1.0 licensing and MP3 audio. It is not currently a verified all-four-language replacement for IndicVoices.
+
+- Assamese: the v28 catalogue lists a 161.98 MB dataset.
+- Bengali: the v28 dataset is 24.86 GB. Its card reports 1,052,649 clips, 1,278.32 recorded hours, 49.31 validated hours and 23,026 speakers.
+- Hindi: the v28 dataset is 548.66 MB. Its card reports 19,118 clips, 26.84 recorded hours, 15.33 validated hours and 491 speakers.
+- Gujarati: I did not find a Gujarati v28 ASR dataset in the current catalogue. The similarly named **Gujari** dataset is Gojri (locale gju), not Gujarati (gu); it must not be substituted.
+
+Common Voice v28.0 was released 14 December 2026. The official Common Voice documentation says releases from v23 onward are distributed exclusively through Mozilla Data Collective. Dataset-specific pages specify CC0-1.0 and prohibit attempting to identify speakers; the catalogue also prohibits re-hosting/re-sharing the datasets. Use the MCD download and license/usage terms as the source of truth for any accepted corpus.
+
+Sources:
+- https://commonvoice.github.io/common-voice-docs/en/datasets/
+- https://mozilladatacollective.com/datasets/cmxnx10l300fv07o00x3agpve
+- https://mozilladatacollective.com/datasets/cmxnvf0jj00a107o0f9rcrwis
+- https://commonvoice.mozilla.org/lss/datasets
+
+The Common Voice catalogue also lists a Bengali Spontaneous Speech v6.0 ASR dataset (about 5.11 MB), but this is a small supplement, not a substitute for broad conversational coverage. Any spontaneous-speech split must be checked for actual clip counts, duration and speaker independence before use.
+
+### AI4Bharat Kathbath — three target languages, gated
+
+The official [ai4bharat/Kathbath](https://huggingface.co/datasets/ai4bharat/Kathbath) card describes 1,684 hours of human-labeled speech from 1,218 contributors across 203 districts and 12 Indian languages. It includes Bengali, Gujarati and Hindi, but **not Assamese**.
+
+The repository is currently marked gated. Its Hub metadata tags the dataset as CC-BY-4.0, while the card's licensing text says the dataset packaging is CC0 and separately notes that the underlying raw text comes from IndicCorp and is not owned by the dataset authors. This distinction needs rights review; do not infer that every underlying text/audio component is unrestricted. It could be an important three-language supplement after access and license review, but cannot complete the four-language cohort by itself.
+
+Source:
+- https://huggingface.co/datasets/ai4bharat/Kathbath
+- https://arxiv.org/abs/2208.11761
+
+No Common Voice or Kathbath files have been downloaded, and no access or usage conditions have been accepted.
+
 ## Candidate ASR checkpoints
 
 ### AI4Bharat IndicConformer-600M-Multi
