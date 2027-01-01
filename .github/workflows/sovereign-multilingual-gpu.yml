@@ -15,6 +15,14 @@ on:
         description: "Optimizer steps"
         required: true
         default: "1500"
+      checkpoint_every_steps:
+        description: "Checkpoint interval in optimizer-aligned steps"
+        required: true
+        default: "100"
+      resume_from:
+        description: "Optional existing checkpoint directory on the self-hosted runner"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -44,16 +52,24 @@ jobs:
           LANGUAGES: ${{ inputs.languages }}
           TRAIN_PER_LANGUAGE: ${{ inputs.train_per_language }}
           MAX_STEPS: ${{ inputs.max_steps }}
+          CHECKPOINT_EVERY_STEPS: ${{ inputs.checkpoint_every_steps }}
+          RESUME_FROM: ${{ inputs.resume_from }}
         run: |
-          python research/sovereign-multilingual/train_distill.py \
-            --languages "$LANGUAGES" \
-            --train-per-language "$TRAIN_PER_LANGUAGE" \
-            --validation-per-language 128 \
-            --test-per-language 128 \
-            --max-steps "$MAX_STEPS" \
-            --batch-size 2 \
-            --gradient-accumulation 4 \
+          args=(
+            --languages "$LANGUAGES"
+            --train-per-language "$TRAIN_PER_LANGUAGE"
+            --validation-per-language 128
+            --test-per-language 128
+            --max-steps "$MAX_STEPS"
+            --batch-size 2
+            --gradient-accumulation 4
+            --checkpoint-every-steps "$CHECKPOINT_EVERY_STEPS"
             --output-dir outputs/sovereign-multilingual-pilot
+          )
+          if [ -n "$RESUME_FROM" ]; then
+            args+=(--resume-from "$RESUME_FROM")
+          fi
+          python research/sovereign-multilingual/train_distill.py "${args[@]}"
       - name: Upload model checkpoint and evaluation evidence
         if: always()
         uses: actions/upload-artifact@v4
