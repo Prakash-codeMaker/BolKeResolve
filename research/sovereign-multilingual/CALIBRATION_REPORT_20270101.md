@@ -158,6 +158,25 @@ A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core]
 
 [AI4Bharat IndicSeamless](https://huggingface.co/ai4bharat/indic-seamless) is not a default commercial candidate: its model card lists CC-BY-NC-4.0. No gated model has been downloaded, accepted, or added to the repository.
 
+
+### IndicConformer runtime verification and first CPU baseline — in progress
+
+The initial environment integration has been resolved and independently verified:
+
+- Runtime verification run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53147160953
+- NeMo version: 2.7.2
+- PyTorch: 2.6.0+cpu
+- Pinned NeMo Curator source: `5e0163b6f5a7ab9228e51d8dea51f43c5a69190b`
+- `ASRModel.restore_from` is present; the adapter imports successfully; its multi-softmax patches apply; and language codes `as,bn,gu,hi` are accepted.
+- No model weights were downloaded in this import-only verification run.
+
+The first actual baseline workflow is run #53148199525:
+https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53148199525
+
+It checks out both the SOVEREIGN repository and pinned Curator source, installs NeMo 2.7.2 ASR dependencies, passes the adapter import/language check, and compiles `indicconformer_fleurs_smoke.py`. The final step, **download the official 600M checkpoint and run four-language FLEURS validation**, is currently active. It is configured to use CTC greedy decoding over 3 validation clips per language (12 total) and to upload only text predictions and metrics. No accuracy result is available yet. The run has not passed or failed at the time of this report update.
+
+The script and workflow are intentionally a baseline pilot only. Its 12 validation utterances do not form a statistically powered benchmark and do not justify a promotion or production decision. No training is performed in this baseline.
+
 ## Current state
 
 - Teacher/student compatibility preflight passes for Whisper Small/Base (80 mel bins, 51,865 vocabulary IDs and identical token-to-ID mappings).
@@ -168,5 +187,7 @@ A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core]
 - Run #5 showed identical results for `language/task` kwargs and explicit decoder prompts at 128 tokens; Whisper Small native-script fraction was 25%, and Base was 0% on the 12-clip sample.
 - Run #6 completed a 384-token generation diagnostic: none of 48 outputs reached the cap; expected-script fraction stayed at 25% for Small and 0% for Base. A simple token-cap explanation is unlikely on this sample.
 - IndicVoices is the preferred next data-source audit: metadata lists large train/valid splits for all four languages and 11.2K transcribed hours overall. Its CC BY 4.0 dataset is access-gated; no access condition has been accepted. See INDICVOICES_DATA_AUDIT.md.
+- IndicConformer adapter runtime verification passed on NeMo 2.7.2 / CPU PyTorch 2.6.0; custom patches apply and all four target language codes are supported (run #53147160953).
+- The first actual 600M CTC baseline is in progress on 12 FLEURS validation clips (run #53148199525). No accuracy metrics are available yet; the current step is model download/load/inference.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
