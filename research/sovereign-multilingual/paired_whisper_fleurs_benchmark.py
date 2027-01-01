@@ -23,6 +23,7 @@ from evaluation_metrics import score_predictions, paired_bootstrap_delta
 
 SAMPLE_RATE = 16_000
 MAX_NEW_TOKENS = 384
+FLEURS_REVISION = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
 LANGUAGES = [
     ("as_in", "as", "BENGALI"),
     ("bn_in", "bn", "BENGALI"),
@@ -60,6 +61,11 @@ def load_exact_validation_samples(processor: WhisperProcessor) -> tuple[list[dic
     if not MANIFEST_PATH.is_file():
         raise FileNotFoundError(f"Expected fixed benchmark manifest at {MANIFEST_PATH}")
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    if manifest.get("dataset_revision") != FLEURS_REVISION:
+        raise ValueError(
+            "Frozen manifest must pin google/fleurs revision "
+            f"{FLEURS_REVISION}; found {manifest.get('dataset_revision')!r}"
+        )
     rows: list[dict] = []
     for config, lang_code, expected_script in LANGUAGES:
         ids = [str(value) for value in manifest["sample_ids"].get(config, [])]
@@ -67,7 +73,13 @@ def load_exact_validation_samples(processor: WhisperProcessor) -> tuple[list[dic
             raise ValueError(f"{config}: expected exactly 50 unique IDs in the frozen manifest")
         wanted = set(ids)
         found: dict[str, dict] = {}
-        stream = load_dataset("google/fleurs", config, split="validation", streaming=True)
+        stream = load_dataset(
+            "google/fleurs",
+            config,
+            split="validation",
+            streaming=True,
+            revision=FLEURS_REVISION,
+        )
         stream = stream.cast_column("audio", Audio(decode=False))
         for item in stream:
             sample_id = str(item.get("id", ""))
