@@ -8,6 +8,7 @@ import io
 import json
 import math
 import random
+import shutil
 import time
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import numpy as np
 import soundfile as sf
 import torch
 from datasets import Audio, load_dataset
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig, PeftModel, get_peft_model
 from scipy.signal import resample_poly
 from transformers import WhisperConfig, WhisperForConditionalGeneration, WhisperProcessor
 
@@ -42,6 +43,10 @@ def parse_args():
     p.add_argument("--max-steps", type=int, default=1500)
     p.add_argument("--batch-size", type=int, default=2)
     p.add_argument("--gradient-accumulation", type=int, default=4)
+    p.add_argument("--checkpoint-every-steps", type=int, default=100,
+                   help="save a resumable checkpoint every N optimizer-aligned micro-steps")
+    p.add_argument("--resume-from", default=None,
+                   help="resume from a checkpoint directory created under the output directory")
     p.add_argument("--learning-rate", type=float, default=1e-4)
     p.add_argument("--temperature", type=float, default=2.0)
     p.add_argument("--ce-weight", type=float, default=0.5)
@@ -80,6 +85,10 @@ def parse_args():
         p.error("learning rate and temperature must be positive; CE weight must be in (0,1]")
     if a.min_validation_wer_improvement < 0 or a.max_language_wer_regression < 0:
         p.error("validation WER gate thresholds must be non-negative")
+    if a.checkpoint_every_steps < 1:
+        p.error("--checkpoint-every-steps must be positive")
+    if a.checkpoint_every_steps % a.gradient_accumulation != 0:
+        p.error("--checkpoint-every-steps must be divisible by --gradient-accumulation")
     return a
 
 
@@ -286,7 +295,74 @@ def validation_gate(before, after, min_improvement, max_language_regression):
     }
 
 
-def train(teacher, student, train_rows, processor, args, device, dtype):
+def _checkpoint_run_config(args):
+    return {
+        "teacher_model": args.teacher_model,
+        "student_model": args.student_model,
+        "languages": list(args.languages),
+        "train_per_language": args.train_per_language,
+        "validation_per_language": args.validation_per_language,
+        "test_per_language": args.test_per_language,
+        "batch_size": args.batch_size,
+        "gradient_accumulation": args.gradient_accumulation,
+        "learning_rate": args.learning_rate,
+        "temperature": args.temperature,
+        "ce_weight": args.ce_weight,
+        "lora_r": args.lora_r,
+        "seed": args.seed,
+    }
+
+
+def save_training_checkpoint(student, optimizer, scaler, step, history, rng, args, out):
+    checkpoint_root = out / "checkpoints"
+    checkpoint_root.mkdir(parents=True, exist_ok=True)
+    checkpoint = checkpoint_root / f"step-{step:06d}"
+    staging = checkpoint_root / f".step-{step:06d}.tmp"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    student.save_pretrained(staging / "adapter", safe_serialization=True)
+    state = {
+        "step": int(step),
+        "run_config": _checkpoint_run_config(args),
+        "optimizer_state": optimizer.state_dict(),
+        "scaler_state": scaler.state_dict(),
+        "history": history,
+        "sampling_rng_state": rng.getstate(),
+        "python_rng_state": random.getstate(),
+        "numpy_rng_state": np.random.get_state(),
+        "torch_rng_state": torch.get_rng_state(),
+        "cuda_rng_state": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+    }
+    torch.save(state, staging / "trainer_state.pt")
+    if checkpoint.exists():
+        shutil.rmtree(checkpoint)
+    staging.replace(checkpoint)
+    (checkpoint_root / "latest_checkpoint.txt").write_text(
+        checkpoint.name + "\n", encoding="utf-8"
+    )
+    print(f"CHECKPOINT {checkpoint} step={step}", flush=True)
+
+
+def load_baseline_metrics(out):
+    names = (
+        "teacher_validation",
+        "student_before_validation",
+        "teacher_test_baseline",
+        "student_before_test",
+    )
+    metrics = {}
+    for name in names:
+        path = out / f"{name}_metrics.json"
+        if not path.exists():
+            raise RuntimeError(
+                f"cannot resume: required baseline metrics are missing: {path}"
+            )
+        metrics[name] = json.loads(path.read_text(encoding="utf-8"))
+    return metrics
+
+
+def train(teacher, student, train_rows, processor, args, device, dtype, out, resume_from=None):
     teacher.eval()
     student.train()
     parameters = [parameter for parameter in student.parameters() if parameter.requires_grad]
@@ -298,8 +374,37 @@ def train(teacher, student, train_rows, processor, args, device, dtype):
     )
     rng = random.Random(args.seed)
     history = []
+    start_step = 0
+    if resume_from:
+        state_path = Path(resume_from) / "trainer_state.pt"
+        if not state_path.is_file():
+            raise RuntimeError(f"resume state not found: {state_path}")
+        # Checkpoints are local artifacts created by this trainer; optimizer/RNG state
+        # requires Python object deserialization, so only load trusted own-run files.
+        state = torch.load(state_path, map_location="cpu", weights_only=False)
+        if state.get("run_config") != _checkpoint_run_config(args):
+            raise RuntimeError(
+                "checkpoint configuration does not match this run; keep model, data, "
+                "language, optimizer and LoRA settings identical when resuming"
+            )
+        start_step = int(state["step"])
+        if start_step >= args.max_steps:
+            raise RuntimeError(
+                f"checkpoint is already at step {start_step}; max-steps must be larger"
+            )
+        optimizer.load_state_dict(state["optimizer_state"])
+        scaler.load_state_dict(state.get("scaler_state", {}))
+        history = list(state.get("history", []))
+        rng.setstate(state["sampling_rng_state"])
+        random.setstate(state["python_rng_state"])
+        np.random.set_state(state["numpy_rng_state"])
+        torch.set_rng_state(state["torch_rng_state"])
+        if device.type == "cuda" and state.get("cuda_rng_state") is not None:
+            torch.cuda.set_rng_state_all(state["cuda_rng_state"])
+        print(f"RESUME step={start_step} checkpoint={resume_from}", flush=True)
+
     optimizer.zero_grad(set_to_none=True)
-    for step in range(1, args.max_steps + 1):
+    for step in range(start_step + 1, args.max_steps + 1):
         batch = [train_rows[rng.randrange(len(train_rows))] for _ in range(args.batch_size)]
         features, labels = collate(batch, device)
         for row in batch:
@@ -319,9 +424,21 @@ def train(teacher, student, train_rows, processor, args, device, dtype):
             scaler.scale(scaled_loss).backward()
         else:
             scaled_loss.backward()
-        if step % args.gradient_accumulation == 0 or step == args.max_steps:
+
+        optimizer_step = (
+            step % args.gradient_accumulation == 0 or step == args.max_steps
+        )
+        if optimizer_step:
             if scaler.is_enabled():
                 scaler.unscale_(optimizer)
+            # Correct the final partial accumulation window instead of silently
+            # under-weighting its gradients when max_steps is not divisible by N.
+            partial_window = step % args.gradient_accumulation
+            if partial_window:
+                correction = args.gradient_accumulation / partial_window
+                for parameter in parameters:
+                    if parameter.grad is not None:
+                        parameter.grad.mul_(correction)
             torch.nn.utils.clip_grad_norm_(parameters, 1.0)
             if scaler.is_enabled():
                 scaler.step(optimizer)
@@ -329,6 +446,7 @@ def train(teacher, student, train_rows, processor, args, device, dtype):
             else:
                 optimizer.step()
             optimizer.zero_grad(set_to_none=True)
+
         item = {
             "step": step,
             "loss": float(loss.detach().cpu()),
@@ -338,6 +456,12 @@ def train(teacher, student, train_rows, processor, args, device, dtype):
         history.append(item)
         if step == 1 or step % 25 == 0 or step == args.max_steps:
             print("TRAIN " + json.dumps(item), flush=True)
+        if optimizer_step and (
+            step % args.checkpoint_every_steps == 0 or step == args.max_steps
+        ):
+            save_training_checkpoint(
+                student, optimizer, scaler, step, history, rng, args, out
+            )
     return history
 
 
@@ -417,38 +541,57 @@ def main():
     configure_generation(base)
 
     base.config.use_cache = False
-    student = get_peft_model(
-        base,
-        LoraConfig(
-            r=args.lora_r,
-            lora_alpha=2 * args.lora_r,
-            lora_dropout=0.05,
-            target_modules=["q_proj", "v_proj"],
-            bias="none",
-        ),
-    ).to(device)
+    if args.resume_from:
+        resume_path = Path(args.resume_from)
+        if not resume_path.is_dir():
+            raise RuntimeError(f"resume checkpoint directory does not exist: {resume_path}")
+        student = PeftModel.from_pretrained(
+            base, resume_path / "adapter", is_trainable=True
+        ).to(device)
+    else:
+        student = get_peft_model(
+            base,
+            LoraConfig(
+                r=args.lora_r,
+                lora_alpha=2 * args.lora_r,
+                lora_dropout=0.05,
+                target_modules=["q_proj", "v_proj"],
+                bias="none",
+            ),
+        ).to(device)
     student.print_trainable_parameters()
 
-    # All three baselines are evaluated on identical validation/test examples.
-    teacher_val = evaluate(
-        teacher, data["validation"], processor, device, dtype,
-        "teacher_validation", out, args.max_new_tokens
-    )
-    student_before_val = evaluate(
-        student, data["validation"], processor, device, dtype,
-        "student_before_validation", out, args.max_new_tokens
-    )
-    teacher_test = evaluate(
-        teacher, data["test"], processor, device, dtype,
-        "teacher_test_baseline", out, args.max_new_tokens
-    )
-    student_before_test = evaluate(
-        student, data["test"], processor, device, dtype,
-        "student_before_test", out, args.max_new_tokens
-    )
+    # Baseline files are reused on resume so a checkpoint is compared with the
+    # exact same pre-training model and split, not with its already-adapted weights.
+    if args.resume_from:
+        baselines = load_baseline_metrics(out)
+        teacher_val = baselines["teacher_validation"]
+        student_before_val = baselines["student_before_validation"]
+        teacher_test = baselines["teacher_test_baseline"]
+        student_before_test = baselines["student_before_test"]
+    else:
+        teacher_val = evaluate(
+            teacher, data["validation"], processor, device, dtype,
+            "teacher_validation", out, args.max_new_tokens
+        )
+        student_before_val = evaluate(
+            student, data["validation"], processor, device, dtype,
+            "student_before_validation", out, args.max_new_tokens
+        )
+        teacher_test = evaluate(
+            teacher, data["test"], processor, device, dtype,
+            "teacher_test_baseline", out, args.max_new_tokens
+        )
+        student_before_test = evaluate(
+            student, data["test"], processor, device, dtype,
+            "student_before_test", out, args.max_new_tokens
+        )
 
     started = time.time()
-    history = train(teacher, student, data["train"], processor, args, device, dtype)
+    history = train(
+        teacher, student, data["train"], processor, args, device, dtype,
+        out, resume_from=args.resume_from
+    )
     student.eval()
     student_after_val = evaluate(
         student, data["validation"], processor, device, dtype,
