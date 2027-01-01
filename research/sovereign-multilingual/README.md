@@ -74,6 +74,7 @@ python research/sovereign-multilingual/train_distill.py \
 `--max-steps` is the total target step, not the number of additional steps. Choose a checkpoint directory that exists and has a matching `trainer_state.pt` and `adapter/` subdirectory. The smoke workflow tests an actual stop-and-resume cycle.
 
 For a free-first GPU route and the current costed fallback, see [COMPUTE_RUNBOOK.md](COMPUTE_RUNBOOK.md).
+A ready-to-import Kaggle notebook is available at [SOVEREIGN_Kaggle_GPU.ipynb](SOVEREIGN_Kaggle_GPU.ipynb); it defaults to a calibration run and keeps the full pilot separate.
 
 The CPU end-to-end smoke path uses Whisper-tiny on a tiny Hindi/Bengali sample:
 
