@@ -56,3 +56,34 @@ def test_distillation_rejects_mismatched_vocab_shapes():
         assert "identical shapes" in str(error)
     else:
         raise AssertionError("mismatched teacher/student vocabularies must fail")
+
+
+def test_compatible_whisper_small_and_base_configuration_is_accepted():
+    vocab = {"<|startoftranscript|>": 0, "token-a": 1, "token-b": 2}
+    result = MODULE.validate_distillation_compatibility(80, 80, 3, 3, vocab, dict(vocab))
+    assert result == {
+        "mel_bins": 80,
+        "vocab_size": 3,
+        "tokenizer_mapping_identical": True,
+    }
+
+
+def test_distillation_rejects_different_mel_frontends():
+    vocab = {"token-a": 0}
+    try:
+        MODULE.validate_distillation_compatibility(128, 80, 1, 1, vocab, dict(vocab))
+    except ValueError as error:
+        assert "mel-bin mismatch" in str(error)
+    else:
+        raise AssertionError("different mel frontends must be rejected")
+
+
+def test_distillation_rejects_different_tokenizer_mappings():
+    teacher_vocab = {"token-a": 0, "token-b": 1}
+    student_vocab = {"token-a": 1, "token-b": 0}
+    try:
+        MODULE.validate_distillation_compatibility(80, 80, 2, 2, teacher_vocab, student_vocab)
+    except ValueError as error:
+        assert "token-to-ID mappings differ" in str(error)
+    else:
+        raise AssertionError("same-sized but differently mapped vocabularies must be rejected")
