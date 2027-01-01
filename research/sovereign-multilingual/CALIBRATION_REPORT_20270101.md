@@ -159,27 +159,55 @@ A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core]
 [AI4Bharat IndicSeamless](https://huggingface.co/ai4bharat/indic-seamless) is not a default commercial candidate: its model card lists CC-BY-NC-4.0. No gated model has been downloaded, accepted, or added to the repository.
 
 
-### IndicConformer runtime verification and first CPU baseline — retry active
+### IndicConformer 600M CTC FLEURS validation baseline — completed
 
-The initial environment integration has been resolved and independently verified:
+The NeMo runtime and model adapter are verified:
 
 - Runtime verification run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53147160953
-- NeMo version: 2.7.2
-- PyTorch: 2.6.0+cpu
-- Pinned NeMo Curator source: `5e0163b6f5a7ab9228e51d8dea51f43c5a69190b`
-- `ASRModel.restore_from` is present; the adapter imports successfully; its multi-softmax patches apply; and language codes `as,bn,gu,hi` are accepted.
+- NeMo: 2.7.2; PyTorch: 2.6.0+cpu.
+- Pinned NeMo Curator source: `5e0163b6f5a7ab9228e51d8dea51f43c5a69190b`.
+- Multi-softmax compatibility patches applied; language routes `as,bn,gu,hi` verified.
 
-The first actual baseline workflow was run #53148199525:
-https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53148199525
+The first real baseline run #53148199525 downloaded the full official model, but stopped on incorrect FLEURS config IDs before inference. The config IDs were corrected to `as_in`, `bn_in`, `gu_in`, `hi_in`.
 
-It successfully downloaded the full official checkpoint (2,519,951,360 bytes; SHA-256 `5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426`) after passing the adapter import/language check and script compilation. It then failed before inference because the script used incorrect FLEURS config names (`assamese`, etc.) rather than the canonical IDs (`as_in`, `bn_in`, `gu_in`, `hi_in`). No CTC predictions or accuracy metrics were produced.
+The corrected four-language baseline completed successfully:
 
-The config IDs have been corrected, and run #53161431148 is the active retry:
-https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148
+- Workflow: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148
+- Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148/artifacts/18410322409
+- Model: AI4Bharat IndicConformer 600M multilingual hybrid.
+- Decode: greedy CTC on CPU.
+- Dataset: Google FLEURS validation; 3 clips per language, 12 total.
+- Model load: 23.92 seconds; total decoding: 23.86 seconds on the GitHub-hosted CPU runner.
+- Checkpoint SHA-256: `5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426`.
+- The model weights are cached by the workflow; no weights are added to Git or uploaded as artifacts.
 
-The retry adds a GitHub Actions cache for the verified public checkpoint, uses CTC greedy decoding on 3 validation clips per language (12 total), and uploads only text predictions and metrics. It has passed dependency installation, adapter/language verification and script compilation and is in the checkpoint/inference step. The cache restore step completed; whether it was a cache hit is not yet available.
+#### IndicConformer pilot metrics
 
-This is a small baseline pilot only. Twelve validation utterances do not form a statistically powered benchmark and do not justify a promotion or production decision. No training is performed in this baseline.
+| Language | WER | CER | Expected-script fraction |
+|---|---:|---:|---:|
+| Assamese | 24.07% | 6.95% | 100% |
+| Bengali | 15.38% | 4.90% | 100% |
+| Gujarati | 6.67% | 1.09% | 100% |
+| Hindi | 8.82% | 5.54% | 100% |
+| **Macro average** | **13.74%** | **4.62%** | **100%** |
+
+The 12 sample IDs were:
+- Assamese: `1599, 1551, 1617`
+- Bengali: `1597, 1592, 1534`
+- Gujarati: `1562, 1559, 1516`
+- Hindi: `1607, 1593, 1524`
+
+All outputs used the expected script: Bengali script for Assamese and Bengali, Gujarati script for Gujarati, and Devanagari for Hindi. This is encouraging evidence that the native-Indic model is a much better starting point for this target than the Whisper Small/Base pair tested earlier. However, 3 clips per language are far too few to estimate production quality, dialect coverage or robust performance. Several predictions also contain lexical/orthographic differences, especially in Assamese; the result is a pilot, not a promotion gate.
+
+#### Exact-clip Whisper comparison — in progress
+
+The paired comparison uses the exact 12 sample IDs listed above and evaluates Whisper Small and Base with the same audio, language/task decoding, 384-token cap, and WER/CER normalization:
+
+- Workflow: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53162420983
+- It evaluates FLEURS validation only, performs no training and uploads only metrics and transcript text.
+- Results are not available yet. Do not compare the earlier random-sample Whisper diagnostic as though it were a paired benchmark.
+
+No model is promoted. A larger, speaker-diverse evaluation and a separate untouched test benchmark are still required before any release or training decision.
 
 ## Current state
 
@@ -192,7 +220,8 @@ This is a small baseline pilot only. Twelve validation utterances do not form a 
 - Run #6 completed a 384-token generation diagnostic: none of 48 outputs reached the cap; expected-script fraction stayed at 25% for Small and 0% for Base. A simple token-cap explanation is unlikely on this sample.
 - IndicVoices is the preferred next data-source audit: metadata lists large train/valid splits for all four languages and 11.2K transcribed hours overall. Its CC BY 4.0 dataset is access-gated; no access condition has been accepted. See INDICVOICES_DATA_AUDIT.md.
 - IndicConformer adapter runtime verification passed on NeMo 2.7.2 / CPU PyTorch 2.6.0; custom patches apply and all four target language codes are supported (run #53147160953).
-- The first IndicConformer baseline (run #53148199525) downloaded the 600M checkpoint but failed before inference due to incorrect FLEURS config IDs; no predictions were produced. The IDs are corrected.
-- Corrected IndicConformer CTC baseline retry #53161431148 passed preflight and is currently in the checkpoint/load/inference step; no accuracy metrics are available yet.
+- The first IndicConformer attempt #53148199525 downloaded the checkpoint but stopped before inference on invalid FLEURS config IDs. These are corrected.
+- IndicConformer 600M CTC baseline run #53161431148 completed on 12 FLEURS validation clips: macro WER 13.74%, CER 4.62%, and 100% expected-script fraction. This is a small pilot, not a statistically reliable benchmark. Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148/artifacts/18410322409.
+- Exact-clip Whisper Small/Base comparison on the same 12 IDs is running as workflow #53162420983; results are pending.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
