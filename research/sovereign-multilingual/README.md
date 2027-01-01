@@ -44,7 +44,9 @@ The CPU end-to-end smoke path uses Whisper-tiny on a tiny Hindi/Bengali sample:
 python research/sovereign-multilingual/train_distill.py --smoke
 ```
 
-The smoke test checks the data/model/training/export pipeline; it is not a quality benchmark. The full four-language run uses the separate manually dispatched workflow and requires an operator-managed self-hosted CUDA runner. No hosted GPU spending is started automatically.
+The smoke test checks the data/model/training/export pipeline; it is not a quality benchmark. The full four-language run requires an operator-managed self-hosted CUDA runner. No hosted GPU spending is started automatically.
+
+**GPU workflow availability:** the opt-in workflow file is currently kept on this isolated feature branch. GitHub only enables `workflow_dispatch` when that workflow file also exists on the repository's default branch. We have deliberately not copied it to `main`, because the default branch is connected to the live Render deployment. Treat the GPU workflow as a prepared template until a safe default-branch or separate runner-trigger arrangement is chosen.
 
 ## Release gates
 
