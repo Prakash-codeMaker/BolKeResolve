@@ -99,22 +99,29 @@ No numerical WER target is promised before the baseline run. The initial CI smok
 - Eight unit tests and the syntax-check stage have passed in the latest CI run; the latest end-to-end smoke step is still being completed at the time this draft was prepared.
 - No full GPU training has been run yet. This application seeks compute for the first real training experiment.
 
-## Institutional endorsement requested
+## IndiaAI student-category eligibility and verification route
 
-The student applicant requests the institute's authorized faculty verifier to review the project scope, academic alignment, dataset licensing, requested GPU hours and expected deliverables, and to endorse the application through the official IndiaAI Compute Portal workflow if deemed appropriate.
+The official End-User Policy's student category is intended for students with AI/ML projects. The stated student-document requirement is an APAAR ID plus a student profile covering major/minor subjects, publication records and/or AI/ML projects. Students must be endorsed through the portal by the institution-appointed academic faculty verifier/endorser (or the IndiaAI CEO). A generic faculty reference letter is not a substitute for this appointed-verifier workflow.
 
-**Faculty endorsement statement — for the authorized faculty member to edit and approve, not for the student to sign on their behalf:**
+The policy separately describes onboarding for faculty/staff who wish to act as verifiers: the faculty/staff member needs an institutional endorsement letter from the HOD, Director, Dean, Registrar or equivalent. That is an institutional authorization process for the verifier, not a letter the student should manufacture or sign for them.
 
-> I have reviewed the proposed SOVEREIGN multilingual speech-recognition research pilot and its requested compute allocation. The project is aligned with the applicant's academic work in information technology and AI/ML. The proposed use of public, appropriately licensed research data and the stated evaluation and reporting plan are suitable for institutional consideration. I support forwarding this request for portal verification, subject to the institute's applicable policies and final approval by the relevant authority.
+**Routing matters:**
+- A project request within the stated small-allocation ceiling (up to 5,000 GPU-hours and up to 50 GPUs) that does not request subsidy is routed through the ordinary eligibility-verification workflow.
+- Any request that seeks subsidy, as well as requests exceeding the stated limits, is routed to the Project Management and Evaluation Committee (PMEC) for review.
+- The policy's subsidy-cap wording is not internally consistent across the document. Do not assume a subsidy percentage. Confirm the current applicable cap and eligibility in the portal or with IndiaAI support before selecting a subsidy option.
+- A Bill of Materials must use the service codes, descriptions, units, quantities and current empanelled-provider rates published by the portal. The requested 60 GPU-hours in this draft are a planning quantity only; they are not a provider quote or a claim that the selected hardware is currently available.
+
+**Institutional contact request:** identify the currently appointed faculty verifier for the College of Engineering, Pune. The current IT department page lists Prof. Sonali D. Mali as Associate Professor and Head of Department. An existing IT-department contact, Dr. Priyanka Paygude, has previously offered to connect the student with CSE faculty Dr. Manisha Kasar. The student should ask for the correct institutional route; neither person's participation as the appointed verifier is assumed.
 
 ## Submission checklist
 
-- [ ] Confirm the current student eligibility category and identity-document requirements on the IndiaAI Compute Portal.
-- [ ] Register through the official portal's supported identity flow.
-- [ ] Complete applicant and institute details in the portal itself.
-- [ ] Obtain review and endorsement from the institute-authorized faculty verifier.
-- [ ] Submit this proposal with the final provider-specific GPU BOQ and any required institute documents.
-- [ ] Review the exact rate, subsidy decision, payment terms, allocation period and data-handling terms before accepting compute.
+- [ ] Confirm the student category's current instructions and APAAR ID requirement on the portal.
+- [ ] Complete the student profile accurately, including major/minor subjects, verified publications (if any) and AI/ML projects.
+- [ ] Ask the college to identify the appointed academic faculty verifier/endorser; do not assume that an ordinary project supervisor is automatically the verifier.
+- [ ] Complete the profile and upload only the documents requested by the portal.
+- [ ] Decide whether to request subsidy only after checking the current scheme rules and the PMEC route.
+- [ ] Populate the BOM using the portal's current empanelled-provider service codes, units and rates rather than estimated market prices.
+- [ ] Review the final provider, GPU type, total cost, subsidy decision, payment terms, allocation period and data-handling conditions before accepting compute.
 - [ ] After approval, record the allocated provider, GPU type, approved GPU-hours and expiry date before launching jobs.
 
 ## Official references
