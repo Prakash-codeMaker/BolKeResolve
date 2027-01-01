@@ -24,6 +24,7 @@ from core import (
     LANGUAGE_NAMES,
     calculate_metrics,
     distillation_loss,
+    gradient_accumulation_correction,
     validate_distillation_compatibility,
 )
 
@@ -57,14 +58,18 @@ def parse_args():
     p.add_argument("--seed", type=int, default=20270101)
     p.add_argument("--output-dir", default="outputs/sovereign-multilingual-pilot")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--smoke-steps", type=int, default=1,
+                   help="number of tiny optimizer steps when --smoke is enabled")
     p.add_argument("--check-model-compatibility", action="store_true",
                     help="check teacher/student configs and tokenizer IDs without downloading model weights")
     a = p.parse_args()
     if a.smoke:
+        if a.smoke_steps < 1:
+            p.error("--smoke-steps must be positive")
         a.languages = "hi_in,bn_in"
         a.teacher_model = a.student_model = "openai/whisper-tiny"
         a.train_per_language, a.validation_per_language, a.test_per_language = 4, 2, 2
-        a.max_steps = a.batch_size = a.gradient_accumulation = 1
+        a.max_steps, a.batch_size, a.gradient_accumulation = a.smoke_steps, 1, 1
         a.output_dir = "outputs/sovereign-multilingual-smoke"
         a.max_new_tokens = 48
     a.languages = [x.strip() for x in a.languages.split(",") if x.strip()]
@@ -435,7 +440,9 @@ def train(teacher, student, train_rows, processor, args, device, dtype, out, res
             # under-weighting its gradients when max_steps is not divisible by N.
             partial_window = step % args.gradient_accumulation
             if partial_window:
-                correction = args.gradient_accumulation / partial_window
+                correction = gradient_accumulation_correction(
+                    args.gradient_accumulation, partial_window
+                )
                 for parameter in parameters:
                     if parameter.grad is not None:
                         parameter.grad.mul_(correction)
