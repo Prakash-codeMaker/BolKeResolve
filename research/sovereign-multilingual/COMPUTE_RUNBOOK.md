@@ -15,7 +15,7 @@ Official references:
 - Kaggle notebook documentation: https://www.kaggle.com/docs/notebooks
 - Kaggle GPU tips: https://www.kaggle.com/page/GPU-tips-and-tricks
 
-Kaggle's notebook documentation currently describes free access to a single NVIDIA P100, a queue when GPU capacity is busy, a 12-hour execution limit for GPU notebook sessions, and 20 GB of auto-saved working disk. Hardware and availability can vary. Do not plan around an assumed weekly quota; check the quota displayed in the signed-in Kaggle account.
+Kaggle's notebook documentation currently describes free access to one NVIDIA Tesla P100, a queue when capacity is busy, a 12-hour execution limit, 20 GB of auto-saved `/kaggle/working` output, and a P100 notebook profile of 4 CPU cores and 29 GB RAM. Hardware availability and any account quota can change; check the quota shown in the signed-in Kaggle account rather than relying on a fixed weekly allowance.
 
 ### Setup
 
