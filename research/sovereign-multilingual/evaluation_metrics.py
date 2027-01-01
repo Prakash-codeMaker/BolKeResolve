@@ -240,7 +240,7 @@ def paired_bootstrap_delta(
             f"missing B={missing_b[:5]}"
         )
 
-    per_language: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    per_language: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
     point_deltas = []
     for language in language_order:
         keys = [
@@ -255,7 +255,7 @@ def paired_bootstrap_delta(
         b_words = np.asarray([row["reference_words"] for row in b_counts], dtype=np.int64)
         if not keys:
             raise ValueError(f"no paired clips for {language}")
-        per_language[language] = (a_edits - b_edits, a_words)
+        per_language[language] = (a_edits, a_words, b_edits, b_words)
         point_deltas.append(_ratio(a_edits, a_words) - _ratio(b_edits, b_words))
 
     point_macro_delta = float(np.mean(point_deltas))
@@ -264,34 +264,10 @@ def paired_bootstrap_delta(
     for rep in range(bootstrap_replicates):
         deltas = []
         for language in language_order:
-            delta_edits, ref_words = per_language[language]
-            count = len(delta_edits)
+            a_edit_arr, a_word_arr, b_edit_arr, b_word_arr = per_language[language]
+            count = len(a_edit_arr)
             idx = rng.integers(0, count, size=count)
             # Use the same sampled utterance IDs for both systems.
-            a_rows = [
-                row for row in predictions_a
-                if str(row["language"]) == language
-            ]
-            b_rows = {
-                (str(row["config"]), str(row["sample_id"])): row
-                for row in predictions_b
-            }
-            keys = [
-                (str(row["config"]), str(row["sample_id"]))
-                for row in a_rows
-            ]
-            a_errors = [
-                utterance_error_counts(row["reference"], row["hypothesis"])
-                for row in a_rows
-            ]
-            b_errors = [
-                utterance_error_counts(b_rows[key]["reference"], b_rows[key]["hypothesis"])
-                for key in keys
-            ]
-            a_edit_arr = np.asarray([row["word_edits"] for row in a_errors], dtype=np.int64)
-            a_word_arr = np.asarray([row["reference_words"] for row in a_errors], dtype=np.int64)
-            b_edit_arr = np.asarray([row["word_edits"] for row in b_errors], dtype=np.int64)
-            b_word_arr = np.asarray([row["reference_words"] for row in b_errors], dtype=np.int64)
             deltas.append(
                 _ratio(a_edit_arr, a_word_arr, idx)
                 - _ratio(b_edit_arr, b_word_arr, idx)
