@@ -27,15 +27,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-      - name: Install NeMo Curator audio CPU adapter and NeMo ASR
+      - name: Install NeMo 2.7.2 ASR dependencies with CPU PyTorch already selected
         run: |
-          python -m pip install --extra-index-url https://pypi.nvidia.com "nemo-curator[audio_cpu]"
-      - name: Checkout the matching NeMo Curator source and pin NeMo 2.7.2
+          python -m pip install "nemo-toolkit[asr]==2.7.2"
+          python -m pip install "fiddle==0.3.1" "cosmos-xenna==0.2.0" "loguru"
+      - name: Checkout the matching NeMo Curator source
         run: |
           git clone --filter=blob:none --no-checkout https://github.com/NVIDIA-NeMo/Curator.git "$RUNNER_TEMP/NeMo-Curator"
           git -C "$RUNNER_TEMP/NeMo-Curator" checkout --detach 5e0163b6f5a7ab9228e51d8dea51f43c5a69190b
-          python -m pip install --no-deps "nemo-toolkit==2.7.2"
-          python -m pip install "fiddle==0.3.1"
       - name: Verify model adapter, NeMo restore class and four language codes
         env:
           CURATOR_SOURCE: ${{ runner.temp }}/NeMo-Curator
