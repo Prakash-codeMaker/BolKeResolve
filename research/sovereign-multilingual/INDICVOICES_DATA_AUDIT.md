@@ -75,6 +75,37 @@ Sources:
 
 The Common Voice catalogue also lists a Bengali Spontaneous Speech v6.0 ASR dataset (about 5.11 MB), but this is a small supplement, not a substitute for broad conversational coverage. Any spontaneous-speech split must be checked for actual clip counts, duration and speaker independence before use.
 
+### OpenSLR SLR78 — Gujarati, multi-speaker, CC BY-SA 4.0
+
+The official OpenSLR page describes a manually quality-checked, crowdsourced Gujarati multi-speaker corpus containing native-speaker WAV recordings and a TSV with anonymized file IDs and transcripts. It is distributed under Creative Commons Attribution-ShareAlike 4.0 International. The download page lists separate female and male archives, approximately 875 MiB and 788 MiB, respectively.
+
+This is a strong candidate for a Gujarati read-speech supplement, subject to the exact license terms and attribution/share-alike implications being reviewed for the intended product. It is not a conversational corpus and has possible transcript errors.
+
+Source:
+- https://openslr.org/78/
+
+### OpenSLR SLR53 — Bengali, approximately 196K utterances
+
+The official OpenSLR page lists about 196,000 Bengali ASR utterances, with audio and an utterance/speaker/transcript TSV, under CC BY-SA 4.0. This could supplement Common Voice Bengali and IndicVoices after review of the source's speaker split, transcript quality and license requirements.
+
+Source:
+- https://openslr.org/53/
+
+### LDC-IL sentence-aligned corpora — possible but terms-controlled
+
+- **Assamese Sentence Aligned Speech Corpus:** 21,716 segments, approximately 30 hours, released 8 January 2024. The page lists general LDC-IL terms plus commercial and non-commercial user undertakings.
+- **Gujarati Raw Speech (Mono):** 26,223 segments, approximately 64.7 hours, 233 speakers across four dialect groupings. The page also lists commercial and non-commercial user undertakings.
+
+These are not assumed to be free/open commercial data. Obtain and review the specific undertaking, fee/permission terms and derivative model conditions before use.
+
+Sources:
+- https://data.ldcil.org/assamese-sentence-aligned-speech-corpus
+- https://data.ldcil.org/gujarati-raw-speech-corpus-mono
+
+### Gated Gujarati aggregate — do not access without permission
+
+The Hugging Face card [Cossale/gujarati-speech-corpus](https://huggingface.co/datasets/Cossale/gujarati-speech-corpus) describes a merged corpus of 1,115 hours and 365,000 samples from nine source datasets. The Hub currently marks it gated while showing Apache-2.0 metadata. Because it is an aggregate of multiple source corpora, inspect all upstream provenance and redistribution rights before treating Apache-2.0 metadata as sufficient. No access condition has been accepted and no files have been downloaded.
+
 ### AI4Bharat Kathbath — three target languages, gated
 
 The official [ai4bharat/Kathbath](https://huggingface.co/datasets/ai4bharat/Kathbath) card describes 1,684 hours of human-labeled speech from 1,218 contributors across 203 districts and 12 Indian languages. It includes Bengali, Gujarati and Hindi, but **not Assamese**.
