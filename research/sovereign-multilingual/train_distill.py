@@ -69,7 +69,7 @@ def parse_args():
         a.languages = "hi_in,bn_in"
         a.teacher_model = a.student_model = "openai/whisper-tiny"
         a.train_per_language, a.validation_per_language, a.test_per_language = 4, 2, 2
-        a.max_steps, a.batch_size, a.gradient_accumulation = a.smoke_steps, 1, 1
+        a.max_steps, a.batch_size, a.gradient_accumulation = a.smoke_steps, 1, 2
         a.output_dir = "outputs/sovereign-multilingual-smoke"
         a.max_new_tokens = 48
     a.languages = [x.strip() for x in a.languages.split(",") if x.strip()]
@@ -409,6 +409,9 @@ def train(teacher, student, train_rows, processor, args, device, dtype, out, res
         print(f"RESUME step={start_step} checkpoint={resume_from}", flush=True)
 
     optimizer.zero_grad(set_to_none=True)
+    # Every saved checkpoint follows an optimizer update. Restart the next
+    # accumulation window from zero, including after a final partial window.
+    steps_in_accumulation_window = 0
     for step in range(start_step + 1, args.max_steps + 1):
         batch = [train_rows[rng.randrange(len(train_rows))] for _ in range(args.batch_size)]
         features, labels = collate(batch, device)
@@ -429,19 +432,19 @@ def train(teacher, student, train_rows, processor, args, device, dtype, out, res
             scaler.scale(scaled_loss).backward()
         else:
             scaled_loss.backward()
+        steps_in_accumulation_window += 1
 
         optimizer_step = (
-            step % args.gradient_accumulation == 0 or step == args.max_steps
+            steps_in_accumulation_window == args.gradient_accumulation
+            or step == args.max_steps
         )
         if optimizer_step:
             if scaler.is_enabled():
                 scaler.unscale_(optimizer)
-            # Correct the final partial accumulation window instead of silently
-            # under-weighting its gradients when max_steps is not divisible by N.
-            partial_window = step % args.gradient_accumulation
-            if partial_window:
+            # Correct the final partial accumulation window to its true mean.
+            if steps_in_accumulation_window < args.gradient_accumulation:
                 correction = gradient_accumulation_correction(
-                    args.gradient_accumulation, partial_window
+                    args.gradient_accumulation, steps_in_accumulation_window
                 )
                 for parameter in parameters:
                     if parameter.grad is not None:
@@ -453,6 +456,7 @@ def train(teacher, student, train_rows, processor, args, device, dtype, out, res
             else:
                 optimizer.step()
             optimizer.zero_grad(set_to_none=True)
+            steps_in_accumulation_window = 0
 
         item = {
             "step": step,
