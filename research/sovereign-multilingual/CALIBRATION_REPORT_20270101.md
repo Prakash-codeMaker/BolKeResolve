@@ -199,13 +199,34 @@ The 12 sample IDs were:
 
 All outputs used the expected script: Bengali script for Assamese and Bengali, Gujarati script for Gujarati, and Devanagari for Hindi. This is encouraging evidence that the native-Indic model is a much better starting point for this target than the Whisper Small/Base pair tested earlier. However, 3 clips per language are far too few to estimate production quality, dialect coverage or robust performance. Several predictions also contain lexical/orthographic differences, especially in Assamese; the result is a pilot, not a promotion gate.
 
-#### Exact-clip Whisper comparison — in progress
+#### Exact-clip Whisper comparison — completed
 
-The paired comparison uses the exact 12 sample IDs listed above and evaluates Whisper Small and Base with the same audio, language/task decoding, 384-token cap, and WER/CER normalization:
+The paired comparison used the exact same 12 FLEURS validation clips and the same references for all three models. Whisper Small and Base used language/task generation with a 384-token cap; IndicConformer used greedy CTC. All scores use the same project WER/CER normalization.
 
 - Workflow: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53162420983
-- It evaluates FLEURS validation only, performs no training and uploads only metrics and transcript text.
-- Results are not available yet. Do not compare the earlier random-sample Whisper diagnostic as though it were a paired benchmark.
+- Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53162420983/artifacts/18410323293
+- Combined local comparison package: `SOVEREIGN_paired_ASR_results.zip` (metrics, exact sample IDs and all three models' text predictions).
+
+| Model | Macro WER | Macro CER | Expected-script fraction |
+|---|---:|---:|---:|
+| **IndicConformer 600M** | **13.74%** | **4.62%** | **100%** |
+| Whisper Small | 93.11% | 84.47% | 25% |
+| Whisper Base | 109.72% | 108.44% | 0% |
+
+IndicConformer reduced macro WER by 85.25% relative to Whisper Small and 87.48% relative to Whisper Base on this sample. Its expected-script fraction was 100% for all four languages; Whisper Small produced expected-script output only for Hindi, and Whisper Base did not produce expected-script output for any target language.
+
+Per-language WER comparison:
+
+| Language | IndicConformer | Whisper Small | Whisper Base |
+|---|---:|---:|---:|
+| Assamese | 24.07% | 107.41% | 105.56% |
+| Bengali | 15.38% | 98.08% | 115.38% |
+| Gujarati | 6.67% | 106.67% | 115.00% |
+| Hindi | 8.82% | 60.29% | 102.94% |
+
+Whisper Small decode time was 51.38 seconds for the 12 clips; Whisper Base was 13.59 seconds. IndicConformer decode time was 23.86 seconds, with 23.92 seconds model load. These are measurements from separate hosted CPU jobs and are not controlled hardware latency benchmarks.
+
+**Interpretation:** these paired results strongly reject Whisper Small/Base as the current teacher/student foundation for this four-language native-script objective. IndicConformer is the better baseline candidate to build around. But this is still only 3 read-speech clips per language, on FLEURS validation. It does not establish dialect coverage, conversational/code-mixed robustness, noise robustness, generalization or production readiness. CTC and Whisper language/task generation are also different decoding approaches; the comparison is of deployed baseline outputs, not an architecture-controlled experiment.
 
 No model is promoted. A larger, speaker-diverse evaluation and a separate untouched test benchmark are still required before any release or training decision.
 
@@ -222,6 +243,6 @@ No model is promoted. A larger, speaker-diverse evaluation and a separate untouc
 - IndicConformer adapter runtime verification passed on NeMo 2.7.2 / CPU PyTorch 2.6.0; custom patches apply and all four target language codes are supported (run #53147160953).
 - The first IndicConformer attempt #53148199525 downloaded the checkpoint but stopped before inference on invalid FLEURS config IDs. These are corrected.
 - IndicConformer 600M CTC baseline run #53161431148 completed on 12 FLEURS validation clips: macro WER 13.74%, CER 4.62%, and 100% expected-script fraction. This is a small pilot, not a statistically reliable benchmark. Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148/artifacts/18410322409.
-- Exact-clip Whisper Small/Base comparison on the same 12 IDs is running as workflow #53162420983; results are pending.
+- Exact-clip Whisper Small/Base comparison completed on the same 12 IDs (workflow #53162420983): Whisper Small macro WER 93.11%, Base 109.72%, versus IndicConformer 13.74%; expected-script fraction 25% and 0% for Whisper, 100% for IndicConformer. This is encouraging but only a 12-clip validation pilot.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
