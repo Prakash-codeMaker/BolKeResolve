@@ -87,3 +87,19 @@ def test_distillation_rejects_different_tokenizer_mappings():
         assert "token-to-ID mappings differ" in str(error)
     else:
         raise AssertionError("same-sized but differently mapped vocabularies must be rejected")
+
+
+
+def test_gradient_accumulation_correction_handles_partial_final_window():
+    assert MODULE.gradient_accumulation_correction(4, 4) == 1.0
+    assert MODULE.gradient_accumulation_correction(4, 2) == 2.0
+    assert MODULE.gradient_accumulation_correction(4, 1) == 4.0
+
+
+def test_gradient_accumulation_correction_rejects_invalid_window():
+    try:
+        MODULE.gradient_accumulation_correction(4, 5)
+    except ValueError as error:
+        assert "window_steps" in str(error)
+    else:
+        raise AssertionError("oversized accumulation window must fail")
