@@ -137,6 +137,21 @@ No output reached the 384-token cap. Mean decoder sequence lengths per language 
 
 ### Candidate Indic baselines to review — not integrated
 
+### Primary future data source: IndicVoices
+
+The metadata audit is saved in [INDICVOICES_DATA_AUDIT.md](INDICVOICES_DATA_AUDIT.md). The current Hugging Face card lists 23.7K total audio hours, of which 11.2K hours are transcribed, across 22 languages, 51K speakers and 400+ districts. Speech composition is listed as 76% extempore, 15% conversational and 8% read. This is far closer to SOVEREIGN's real-world Indian-language target than tiny read-speech-only calibration samples.
+
+Published train/valid example counts for the four pilot languages:
+
+| Language | Train | Valid |
+|---|---:|---:|
+| Assamese | 469,187 | 5,062 |
+| Bengali | 335,367 | 4,009 |
+| Gujarati | 216,331 | 2,970 |
+| Hindi | 445,160 | 5,530 |
+
+These are examples, not hours. The card shows CC BY 4.0 and supports streaming, but gated access requires an authenticated Hugging Face token and acceptance of the repository conditions. No dataset weights or audio were downloaded and no gate was accepted. Before training, inspect transcript variants, verification metadata and speaker overlap between splits. Use the provider's official validation split for model selection only after verifying its provenance; keep a separate untouched test source.
+
 A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core](https://huggingface.co/bodhan-ai/indic-transcribe-core), a 1.2B FastConformer/Transformer model card listing 25 Indian languages, including all four in this pilot, with native-script output. Its published Voice of India figures are vendor-reported OIWER scores, not comparable to this project's FLEURS WER and not independently reproduced here. Access is gated and requires accepting its Indic Open Model License v1.0; the license allows internal-use modification/distillation but places conditions on third-party hosted inference and derivatives made available to others. Its upstream base-model terms must also be checked before any product use.
 
 [AI4Bharat IndicConformer-600M-Multi](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) is a second possible baseline: the model card states 22 Indian languages, including the four target languages, and an MIT license, but the files are access-gated on Hugging Face. The model card itself points users toward Indic-Transcribe as the higher-quality successor.
@@ -152,5 +167,6 @@ A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core]
 - CPU calibration run #4 completed, but adaptation worsened macro validation WER by 1.35 pp and macro test WER by 3.08 pp. Promotion was correctly blocked.
 - Run #5 showed identical results for `language/task` kwargs and explicit decoder prompts at 128 tokens; Whisper Small native-script fraction was 25%, and Base was 0% on the 12-clip sample.
 - Run #6 completed a 384-token generation diagnostic: none of 48 outputs reached the cap; expected-script fraction stayed at 25% for Small and 0% for Base. A simple token-cap explanation is unlikely on this sample.
+- IndicVoices is the preferred next data-source audit: metadata lists large train/valid splits for all four languages and 11.2K transcribed hours overall. Its CC BY 4.0 dataset is access-gated; no access condition has been accepted. See INDICVOICES_DATA_AUDIT.md.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
