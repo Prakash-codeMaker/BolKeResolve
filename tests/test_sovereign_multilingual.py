@@ -103,3 +103,26 @@ def test_gradient_accumulation_correction_rejects_invalid_window():
         assert "window_steps" in str(error)
     else:
         raise AssertionError("oversized accumulation window must fail")
+
+
+
+def test_whisper_label_truncation_preserves_terminal_token_and_respects_decoder_limit():
+    tokens = list(range(500))
+    bounded = MODULE.clamp_whisper_label_tokens(tokens, max_target_positions=448)
+    assert len(bounded) == 448
+    assert bounded[:-1] == tokens[:447]
+    assert bounded[-1] == tokens[-1]
+
+
+def test_whisper_label_tokens_are_unchanged_when_within_decoder_limit():
+    tokens = list(range(120))
+    assert MODULE.clamp_whisper_label_tokens(tokens, max_target_positions=448) == tokens
+
+
+def test_whisper_label_truncation_rejects_impossible_decoder_limit():
+    try:
+        MODULE.clamp_whisper_label_tokens([1, 2, 3], max_target_positions=1)
+    except ValueError as error:
+        assert "at least 2" in str(error)
+    else:
+        raise AssertionError("decoder limit must leave room for a content token and terminal token")
