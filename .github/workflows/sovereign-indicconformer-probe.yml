@@ -1,0 +1,63 @@
+name: SOVEREIGN IndicConformer checkpoint availability probe
+
+on:
+  push:
+    branches:
+      - sovereign-multilingual-student-20270101
+    paths:
+      - ".github/workflows/sovereign-indicconformer-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-indicconformer-probe
+  cancel-in-progress: true
+
+jobs:
+  checkpoint-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect official AI4Bharat checkpoint metadata
+        env:
+          MODEL_URL: https://objectstore.e2enetworks.net/indicconformer/models/indicconformer_stt_multi_hybrid_rnnt_600m.nemo
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          url = os.environ["MODEL_URL"]
+          request = urllib.request.Request(url, method="HEAD")
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  report = {
+                      "status": response.status,
+                      "content_length": response.headers.get("Content-Length"),
+                      "content_type": response.headers.get("Content-Type"),
+                      "last_modified": response.headers.get("Last-Modified"),
+                      "accept_ranges": response.headers.get("Accept-Ranges"),
+                      "url": url,
+                      "downloaded": False,
+                  }
+          except urllib.error.HTTPError as error:
+              report = {
+                  "status": error.code,
+                  "reason": str(error),
+                  "url": url,
+                  "downloaded": False,
+              }
+          except Exception as error:
+              report = {
+                  "status": "error",
+                  "reason": f"{type(error).__name__}: {error}",
+                  "url": url,
+                  "downloaded": False,
+              }
+          print("INDICCONFORMER_CHECKPOINT_PROBE " + json.dumps(report))
+          if report["status"] != 200:
+              raise SystemExit(1)
+          PY
