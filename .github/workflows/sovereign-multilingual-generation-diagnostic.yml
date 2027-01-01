@@ -1,0 +1,53 @@
+name: SOVEREIGN Whisper multilingual generation diagnostic
+
+on:
+  push:
+    branches:
+      - sovereign-multilingual-student-20270101
+    paths:
+      - "research/sovereign-multilingual/diagnose_generation.py"
+      - ".github/workflows/sovereign-multilingual-generation-diagnostic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-multilingual-generation-diagnostic
+  cancel-in-progress: true
+
+jobs:
+  generation-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: research/sovereign-multilingual/requirements.txt
+      - name: Install CPU PyTorch and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r research/sovereign-multilingual/requirements.txt
+      - name: Compile diagnostic
+        run: |
+          python -m py_compile research/sovereign-multilingual/diagnose_generation.py
+      - name: Compare language/task kwargs with explicit decoder prompts
+        run: |
+          python research/sovereign-multilingual/diagnose_generation.py
+      - name: Upload generation-only diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-whisper-generation-diagnostic-${{ github.run_id }}
+          path: outputs/sovereign-generation-diagnostic/
+          if-no-files-found: warn
+          retention-days: 14
