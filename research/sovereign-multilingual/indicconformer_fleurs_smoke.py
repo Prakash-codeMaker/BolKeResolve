@@ -41,10 +41,10 @@ SAMPLE_RATE = 16_000
 SEED = 20_270_101
 SAMPLES_PER_LANGUAGE = 3
 LANGUAGES = [
-    ("assamese", "as", "BENGALI"),
-    ("bengali", "bn", "BENGALI"),
-    ("gujarati", "gu", "GUJARATI"),
-    ("hindi", "hi", "DEVANAGARI"),
+    ("as_in", "as", "BENGALI"),
+    ("bn_in", "bn", "BENGALI"),
+    ("gu_in", "gu", "GUJARATI"),
+    ("hi_in", "hi", "DEVANAGARI"),
 ]
 
 
