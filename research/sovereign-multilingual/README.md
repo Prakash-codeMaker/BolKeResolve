@@ -95,6 +95,9 @@ The current diagnostic script uses 384 new tokens and validation clips only. It 
 
 ## Candidate data and Indic baselines
 
+The planned progression from this baseline to a trainable model is documented in [INDIC_ASR_TRAINING_PLAN.md](INDIC_ASR_TRAINING_PLAN.md). It covers rights-cleared data sources, speaker-disjoint splits, CTC/RNNT adaptation, a compact distilled student, and release gates. It is a design plan only; no fine-tuning or paid compute has been started.
+
+
 The next work should prioritize a substantially larger, speaker-diverse Indic corpus and a native-script Indic ASR comparator rather than further Whisper Base LoRA tuning.
 
 **Primary data lead: [AI4Bharat IndicVoices](https://huggingface.co/datasets/ai4bharat/IndicVoices).** Its current dataset card lists 23.7K hours of audio, 11.2K transcribed hours, 51K speakers, 400+ districts and 22 languages, with read, extempore and conversational material. The four pilot configurations expose these published train/valid example counts:
