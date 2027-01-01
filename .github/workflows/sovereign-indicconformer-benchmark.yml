@@ -5,9 +5,6 @@ on:
     branches:
       - sovereign-multilingual-student-20270101
     paths:
-      - "research/sovereign-multilingual/indicconformer_fleurs_benchmark.py"
-      - "research/sovereign-multilingual/evaluation_metrics.py"
-      - "research/sovereign-multilingual/core.py"
       - ".github/workflows/sovereign-indicconformer-benchmark.yml"
   workflow_dispatch:
 
