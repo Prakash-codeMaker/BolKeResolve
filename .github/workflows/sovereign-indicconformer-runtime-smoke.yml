@@ -80,6 +80,12 @@ jobs:
       - name: Compile the validation-only CTC baseline
         run: |
           python -m py_compile research/sovereign-multilingual/indicconformer_fleurs_smoke.py
+      - name: Restore cached IndicConformer checkpoint
+        id: indicconformer-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/indicconformer_600m.nemo
+          key: sovereign-indicconformer-600m-sha256-5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426
       - name: Download the official checkpoint and run four-language FLEURS validation
         env:
           CURATOR_SOURCE: ${{ runner.temp }}/NeMo-Curator
@@ -90,6 +96,21 @@ jobs:
           TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
         run: |
           python research/sovereign-multilingual/indicconformer_fleurs_smoke.py
+      - name: Check for a complete checkpoint to cache
+        if: always()
+        id: checkpoint-present
+        run: |
+          if [ -f /tmp/indicconformer_600m.nemo ] && [ "$(stat -c%s /tmp/indicconformer_600m.nemo)" = "2519951360" ]; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache downloaded IndicConformer weights
+        if: always() && steps.checkpoint-present.outputs.complete == 'true' && steps.indicconformer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/indicconformer_600m.nemo
+          key: sovereign-indicconformer-600m-sha256-5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426
       - name: Upload metrics and text predictions only
         if: always()
         uses: actions/upload-artifact@v4
