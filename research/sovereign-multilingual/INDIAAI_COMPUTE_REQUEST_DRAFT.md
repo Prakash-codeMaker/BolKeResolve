@@ -64,16 +64,16 @@ The pilot is deliberately limited to four languages so that quality can be asses
 
 | Work package | GPU-hours |
 |---|---:|
-| Hardware validation, model load and baseline profiling | 4 |
-| Teacher and unadapted-student baseline evaluation | 8 |
-| Four-language LoRA + distillation training pilot | 28 |
-| Validation, held-out test and error analysis | 12 |
-| One controlled ablation/repeat and final export checks | 8 |
-| **Total requested** | **60** |
+| Hardware validation, model load and baseline profiling | 3 |
+| Teacher and unadapted-student baseline evaluation | 5 |
+| Four-language LoRA + distillation training pilot | 20 |
+| Validation, held-out test and error analysis | 8 |
+| One controlled ablation/repeat and final export checks | 4 |
+| **Total preferred L40S request** | **40** |
 
 **Indicative portal-rate calculation (checked 1 January 2027):** the live price list shows NVIDIA L40S.1x (one 48 GB GPU) at ₹67.50 per on-demand hour. A 40-hour profiling-and-pilot ceiling is therefore **₹2,700.00** compute-only. The same price list shows NVIDIA L4.1x (one 24 GB GPU) at ₹44.86/hour; 60 hours is **₹2,691.60** compute-only. These alternatives are close in cost; the L40S has twice the listed memory and a higher listed FP16 figure, but no speedup is assumed until measured on this workload. Prefer L40S only if available in the portal's final BOM; otherwise use L4 and recalibrate batch/accumulation settings.
 
-These figures are compute-only estimates: storage, additional platform services, taxes/fees if applicable, rate changes, provider availability and any subsidy decision are excluded. Re-check the live calculator and final empanelled-provider rate before preparing the actual BOM. The planning ceiling will be refined after a short hardware profile. No multi-GPU allocation is requested. Intermediate checkpoints, job timeouts and usage monitoring will limit waste. This draft is not a binding quote or a commitment to purchase compute.
+These figures are compute-only estimates: storage, additional platform services, taxes/fees if applicable, rate changes, provider availability and any subsidy decision are excluded. Re-check the live calculator and final empanelled-provider rate before preparing the actual BOM. For the L4 fallback, use the alternate 60-hour allocation (4 + 8 + 28 + 12 + 8 GPU-hours) shown in the original engineering plan; select only one GPU configuration in the actual BOM. The preferred L40S allocation is 40 hours. No multi-GPU allocation is requested. Intermediate checkpoints, job timeouts and usage monitoring will limit waste. This draft is not a binding quote or a commitment to purchase compute.
 
 ## Milestones and deliverables
 
@@ -113,8 +113,6 @@ The policy separately describes onboarding for faculty/staff who wish to act as 
 - Any request that seeks subsidy, as well as requests exceeding the stated limits, is routed to the Project Management and Evaluation Committee (PMEC) for review.
 - The policy's subsidy-cap wording is not internally consistent across the document. Do not assume a subsidy percentage. Confirm the current applicable cap and eligibility in the portal or with IndiaAI support before selecting a subsidy option.
 - A Bill of Materials must use the service codes, descriptions, units, quantities and current empanelled-provider rates published by the portal. The requested GPU-hours in this draft are planning quantities only; they are not a provider quote or a claim that the selected hardware is currently available.
-
-**Institutional contact request:** identify the currently appointed faculty verifier for the College of Engineering, Pune. The student should use the institution's official process to identify its currently appointed verifier. No faculty member's participation as the appointed verifier is assumed.
 
 ## Submission checklist
 
