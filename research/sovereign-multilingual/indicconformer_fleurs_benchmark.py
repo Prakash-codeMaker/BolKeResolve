@@ -235,12 +235,50 @@ def main() -> None:
         adapter.load_model(num_gpus=0)
         model_load_seconds = round(time.monotonic() - started, 2)
         decode_started = time.monotonic()
-        hypotheses, returned_languages = adapter.generate(
-            waveforms,
-            rates,
-            lang_codes,
-            decode_mode="ctc",
+
+        # The upstream adapter pads each supplied batch to its longest waveform.
+        # Bound CPU memory by transcribing eight duration-sorted clips at a time.
+        batch_size = 8
+        duration_order = sorted(
+            range(len(waveforms)),
+            key=lambda index: len(waveforms[index]),
         )
+        hypotheses = [""] * len(samples)
+        returned_languages = [""] * len(samples)
+        total_batches = (len(samples) + batch_size - 1) // batch_size
+
+        for batch_number, start_index in enumerate(
+            range(0, len(duration_order), batch_size), start=1
+        ):
+            indices = duration_order[start_index : start_index + batch_size]
+            batch_hypotheses, batch_languages = adapter.generate(
+                [waveforms[index] for index in indices],
+                [rates[index] for index in indices],
+                [lang_codes[index] for index in indices],
+                decode_mode="ctc",
+            )
+            if len(batch_hypotheses) != len(indices):
+                raise RuntimeError(
+                    f"Batch {batch_number} returned {len(batch_hypotheses)} "
+                    f"transcripts for {len(indices)} clips"
+                )
+            for index, hypothesis, returned_language in zip(
+                indices, batch_hypotheses, batch_languages, strict=True
+            ):
+                hypotheses[index] = hypothesis
+                returned_languages[index] = returned_language
+            print(
+                "INDICCONFORMER_BATCH "
+                + json.dumps(
+                    {
+                        "batch": batch_number,
+                        "total_batches": total_batches,
+                        "completed_clips": min(start_index + batch_size, len(samples)),
+                        "total_clips": len(samples),
+                    }
+                ),
+                flush=True,
+            )
         decode_seconds = round(time.monotonic() - decode_started, 2)
     finally:
         adapter.unload_model()
@@ -299,6 +337,7 @@ def main() -> None:
         "clips_per_language": SAMPLES_PER_LANGUAGE,
         "total_clips": len(samples),
         "decode_mode": "CTC greedy",
+        "inference_batch_size": 8,
         "model_load_seconds": model_load_seconds,
         "decode_seconds": decode_seconds,
         "sample_manifest": sample_manifest,
