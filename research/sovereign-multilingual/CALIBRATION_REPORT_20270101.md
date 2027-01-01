@@ -28,23 +28,34 @@ Validation improvement was 0.00 absolute WER, so `release_gate_passed=false`. Th
 
 The initial CPU calibration constrained generation to 32 new tokens. The reviewed prediction CSVs show many transcripts truncated after only a small prefix. The validation/test sample is also only two utterances per language. These conditions make the absolute error rates dominated by decode truncation and sampling noise. The run verifies training/evaluation mechanics, not useful ASR quality.
 
-### Corrective experiment: Run 3
+### Corrective experiment: Run 3 — failed before completing training
 
-A second attempt (run #2) was superseded by the workflow update before its training step began; it was cancelled and produced no calibration output. The corrected run #3 fixes the truncated decoding preset and improves sample coverage:
-- 128 maximum new tokens;
-- 16 training clips, 3 validation clips and 3 test clips per language;
-- 32 training micro-steps;
-- separate output folder: `outputs/sovereign-multilingual-cpu-calibration-v2`.
+- GitHub Actions run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53138316808
+- Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53138316808/artifacts/18401018933
+- Result: environment setup and Small/Base compatibility checks passed; calibration failed during the training step.
+- Runtime: CPU; 32 planned training micro-steps; 16 train, 3 validation and 3 test clips per language; 128-token generation cap.
+- Root cause: one sampled training transcript tokenized to 475 decoder tokens, but Whisper Small/Base support at most 448 target positions. The trainer passed the oversized labels to the teacher model, which raised: `ValueError: Labels' sequence length 475 cannot exceed the maximum allowed length of 448 tokens.`
+- The first training micro-step was logged; the run did not finish training, produce an adapted checkpoint, run post-training validation, or produce a release decision.
 
-Live run #3: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53138316808
+The artifact contains only pre-training baseline metrics and prediction CSVs. On this tiny 12-clip validation sample, the teacher macro WER was 96.95% and the base student's was 108.17%; these are diagnostic outputs only, not model-quality estimates. The prediction examples include severe script/transliteration and incomplete-output issues even at the 128-token decode cap. This indicates that generation/evaluation behavior also needs investigation before treating WER as a meaningful signal. No model was promoted.
 
-At the latest check on 1 January 2027, run #3 had passed environment installation and Small/Base compatibility, and was still executing the calibration step. No run #3 metrics or artifact were available yet. It remains a bounded CPU calibration, not the full GPU pilot. Even if it completes, its sample size is too small for a publishable quality claim. Its purpose is to test whether the first run's extreme WER was principally caused by the decode cap, then decide what to benchmark next.
+### Fixes applied after Run 3
+
+The isolated research branch now:
+- caps training target sequences at Whisper's 448 decoder positions while preserving the terminal token (normally EOT);
+- keeps the original, complete transcription text as the evaluation reference;
+- adds unit tests for long-label truncation, terminal-token preservation and unchanged short labels;
+- adds `max_new_tokens` to the checkpoint resume-configuration guard;
+- makes periodic checkpoint timing relative to the resumed run's accumulation window, so a resumed final-partial-window checkpoint does not shift the expected checkpoint cadence.
+
+The trainer change triggered a new bounded CPU calibration workflow on the research branch. Its result must be inspected before any claim is made about training or model quality.
 
 ## Current state
 
-- The teacher/student compatibility preflight is passing.
-- The resumable checkpoint-and-resume smoke test passed in CI run #33.
-- The first real Small-to-Base four-language CPU calibration completed and exported an adapter and metrics.
-- No full GPU run has been performed.
-- No checkpoint has been promoted; the first run failed the predeclared validation gate.
-- No live deployment, paid compute, or faculty outreach was performed.
+- Teacher/student compatibility preflight passes for Whisper Small/Base (80 mel bins, 51,865 vocabulary IDs and identical token-to-ID mappings).
+- The checkpoint-and-resume smoke test passed in CI run #33.
+- CPU calibration run #1 completed but failed its validation promotion gate; its decode cap made the metrics unsuitable as a quality estimate.
+- CPU calibration run #3 failed during training because a FLEURS target had 475 tokens, above Whisper's 448-position decoder limit. The error is fixed on the research branch and covered by unit tests.
+- Baseline predictions from run #3 also show that generation/evaluation behavior requires more debugging before WER can be trusted.
+- No full GPU training has been performed, and no adapter has been promoted.
+- No production code, `main` branch, paid compute, live deployment or faculty outreach was touched.
