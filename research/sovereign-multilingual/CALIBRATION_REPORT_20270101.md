@@ -159,7 +159,7 @@ A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core]
 [AI4Bharat IndicSeamless](https://huggingface.co/ai4bharat/indic-seamless) is not a default commercial candidate: its model card lists CC-BY-NC-4.0. No gated model has been downloaded, accepted, or added to the repository.
 
 
-### IndicConformer runtime verification and first CPU baseline — in progress
+### IndicConformer runtime verification and first CPU baseline — retry active
 
 The initial environment integration has been resolved and independently verified:
 
@@ -168,14 +168,18 @@ The initial environment integration has been resolved and independently verified
 - PyTorch: 2.6.0+cpu
 - Pinned NeMo Curator source: `5e0163b6f5a7ab9228e51d8dea51f43c5a69190b`
 - `ASRModel.restore_from` is present; the adapter imports successfully; its multi-softmax patches apply; and language codes `as,bn,gu,hi` are accepted.
-- No model weights were downloaded in this import-only verification run.
 
-The first actual baseline workflow is run #53148199525:
+The first actual baseline workflow was run #53148199525:
 https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53148199525
 
-It checks out both the SOVEREIGN repository and pinned Curator source, installs NeMo 2.7.2 ASR dependencies, passes the adapter import/language check, and compiles `indicconformer_fleurs_smoke.py`. The final step, **download the official 600M checkpoint and run four-language FLEURS validation**, is currently active. It is configured to use CTC greedy decoding over 3 validation clips per language (12 total) and to upload only text predictions and metrics. No accuracy result is available yet. The run has not passed or failed at the time of this report update.
+It successfully downloaded the full official checkpoint (2,519,951,360 bytes; SHA-256 `5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426`) after passing the adapter import/language check and script compilation. It then failed before inference because the script used incorrect FLEURS config names (`assamese`, etc.) rather than the canonical IDs (`as_in`, `bn_in`, `gu_in`, `hi_in`). No CTC predictions or accuracy metrics were produced.
 
-The script and workflow are intentionally a baseline pilot only. Its 12 validation utterances do not form a statistically powered benchmark and do not justify a promotion or production decision. No training is performed in this baseline.
+The config IDs have been corrected, and run #53161431148 is the active retry:
+https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148
+
+The retry adds a GitHub Actions cache for the verified public checkpoint, uses CTC greedy decoding on 3 validation clips per language (12 total), and uploads only text predictions and metrics. It has passed dependency installation, adapter/language verification and script compilation and is in the checkpoint/inference step. The cache restore step completed; whether it was a cache hit is not yet available.
+
+This is a small baseline pilot only. Twelve validation utterances do not form a statistically powered benchmark and do not justify a promotion or production decision. No training is performed in this baseline.
 
 ## Current state
 
@@ -188,6 +192,7 @@ The script and workflow are intentionally a baseline pilot only. Its 12 validati
 - Run #6 completed a 384-token generation diagnostic: none of 48 outputs reached the cap; expected-script fraction stayed at 25% for Small and 0% for Base. A simple token-cap explanation is unlikely on this sample.
 - IndicVoices is the preferred next data-source audit: metadata lists large train/valid splits for all four languages and 11.2K transcribed hours overall. Its CC BY 4.0 dataset is access-gated; no access condition has been accepted. See INDICVOICES_DATA_AUDIT.md.
 - IndicConformer adapter runtime verification passed on NeMo 2.7.2 / CPU PyTorch 2.6.0; custom patches apply and all four target language codes are supported (run #53147160953).
-- The first actual 600M CTC baseline is in progress on 12 FLEURS validation clips (run #53148199525). No accuracy metrics are available yet; the current step is model download/load/inference.
+- The first IndicConformer baseline (run #53148199525) downloaded the 600M checkpoint but failed before inference due to incorrect FLEURS config IDs; no predictions were produced. The IDs are corrected.
+- Corrected IndicConformer CTC baseline retry #53161431148 passed preflight and is currently in the checkpoint/load/inference step; no accuracy metrics are available yet.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
