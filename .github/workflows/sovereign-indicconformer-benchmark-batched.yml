@@ -1,0 +1,84 @@
+name: SOVEREIGN IndicConformer 200-clip benchmark (bounded batches)
+
+on:
+  push:
+    branches:
+      - sovereign-multilingual-student-20270101
+    paths:
+      - "research/sovereign-multilingual/indicconformer_fleurs_benchmark.py"
+      - "research/sovereign-multilingual/evaluation_metrics.py"
+      - "research/sovereign-multilingual/core.py"
+      - ".github/workflows/sovereign-indicconformer-benchmark-batched.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-indicconformer-benchmark-batched
+  cancel-in-progress: true
+
+jobs:
+  indicconformer-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch and Torchaudio
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install NeMo 2.7.2 ASR dependencies
+        run: |
+          python -m pip install "nemo-toolkit[asr]==2.7.2"
+          python -m pip install "fiddle==0.3.1" "cosmos-xenna==0.2.0" "loguru"
+      - name: Checkout pinned NeMo Curator adapter
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/NVIDIA-NeMo/Curator.git "$RUNNER_TEMP/NeMo-Curator"
+          git -C "$RUNNER_TEMP/NeMo-Curator" checkout --detach 5e0163b6f5a7ab9228e51d8dea51f43c5a69190b
+      - name: Compile benchmark and scoring helpers
+        run: |
+          python -m py_compile research/sovereign-multilingual/indicconformer_fleurs_benchmark.py
+          python -m py_compile research/sovereign-multilingual/evaluation_metrics.py
+      - name: Restore cached IndicConformer 600M checkpoint
+        id: indicconformer-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/indicconformer_600m.nemo
+          key: sovereign-indicconformer-600m-sha256-5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426
+      - name: Run 50-per-language IndicConformer validation benchmark
+        env:
+          CURATOR_SOURCE: ${{ runner.temp }}/NeMo-Curator
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+          OMP_NUM_THREADS: "4"
+          OPENBLAS_NUM_THREADS: "4"
+          TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
+        run: |
+          python research/sovereign-multilingual/indicconformer_fleurs_benchmark.py
+      - name: Check for complete checkpoint to cache
+        if: always()
+        id: checkpoint-present
+        run: |
+          if [ -f /tmp/indicconformer_600m.nemo ] && [ "$(stat -c%s /tmp/indicconformer_600m.nemo)" = "2519951360" ]; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache downloaded IndicConformer weights
+        if: always() && steps.checkpoint-present.outputs.complete == 'true' && steps.indicconformer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/indicconformer_600m.nemo
+          key: sovereign-indicconformer-600m-sha256-5d33cd4c21b5ec60c51e292b9d8af065b67ad1e80135266a0546ec5c60148426
+      - name: Upload benchmark manifest, predictions and metrics only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-indicconformer-fleurs-50-per-language-${{ github.run_id }}
+          path: outputs/sovereign-indicconformer-fleurs-50/
+          if-no-files-found: warn
+          retention-days: 14
