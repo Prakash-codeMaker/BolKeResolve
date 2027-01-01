@@ -11,17 +11,21 @@ This is an isolated research track. It does not change the deployed BolKeResolve
 | `as_in` | Assamese |
 | `gu_in` | Gujarati |
 
-This cohort is based on the language metadata exposed by the selected Whisper Base student and Whisper Large-v3-Turbo teacher. Odia is not included because this pair does not expose an Odia language token; it requires a different verified teacher/tokenizer or architecture.
+This cohort is based on language tokens exposed by the selected multilingual Whisper tokenizer. Odia is not included because the selected tokenizer does not expose an Odia language token; it requires a different verified tokenizer or architecture.
 
 ## Method
 
-- **Teacher:** `openai/whisper-large-v3-turbo` (MIT model-card license).
+- **Teacher:** `openai/whisper-small` (Apache-2.0 model-card license).
 - **Student:** `openai/whisper-base` (Apache-2.0 model-card license).
 - **Data:** `google/fleurs`, official train/validation/test splits only; FLEURS is CC-BY-4.0.
 - **Training:** LoRA on the student with token-level KL distillation from the frozen teacher and supervised cross-entropy on human transcripts.
 - **Objective:** `CE_WEIGHT * CE + (1 - CE_WEIGHT) * T² * KL(teacher || student)`, with padding masked.
-- **Evaluation:** teacher and unadapted-student validation baselines, then adapted-student validation and held-out test, reported per language and macro average.
+- **Compatibility:** both selected checkpoints use an 80-bin audio frontend and 51,865-token multilingual vocabulary. The trainer additionally compares the complete token-to-ID mappings and processor feature sizes before training. It fails closed on any mismatch.
+- **Evaluation:** teacher and unadapted-student validation and test baselines, then adapted-student validation and held-out test, all on the same split examples. The validation promotion gate uses only validation results and never reads test metrics.
+- **Promotion gate:** adapted student must improve macro validation WER by more than the configured minimum (default: any positive improvement) and must not regress by more than 0.02 absolute WER in any language. A failed gate still saves the research checkpoint, but marks `release_gate_passed=false`.
 - **Outputs:** LoRA adapter, merged checkpoint, tokenizer/feature extractor, metrics, prediction CSVs and run summary.
+
+**Why not Large-v3-Turbo as teacher here?** Its released configuration uses 128 mel bins and vocabulary size 51,866, whereas Whisper Base uses 80 mel bins and vocabulary size 51,865. The current logit-distillation implementation requires aligned audio features and identical token IDs. Large-v3-Turbo needs a separate feature/token alignment design before it can be used safely.
 
 This is supervised fine-tuning plus teacher-logit distillation, not training a foundation model from scratch. CoSHE-500 is intentionally not loaded; it is non-commercial evaluation material in the separate ShopVoice experiments.
 
@@ -50,6 +54,6 @@ The smoke test checks the data/model/training/export pipeline; it is not a quali
 
 ## Release gates
 
-Do not promote the checkpoint unless identical held-out clips show improvement over the base student, no material per-language regression, and teacher/student/prediction outputs pass error review. FLEURS is read speech and does not establish conversational Hinglish, phone-call noise robustness or real-time serving quality. A separate consented, speaker-diverse conversational benchmark, latency/VRAM profiling, licence/provenance review and independent evaluation are mandatory before production.
+Do not promote a checkpoint unless identical held-out clips show improvement over the base student, no material per-language regression, and teacher/student/prediction outputs pass error review. FLEURS is read speech and does not establish conversational Hinglish, phone-call noise robustness or real-time serving quality. A separate consented, speaker-diverse conversational benchmark, latency/VRAM profiling, licence/provenance review and independent evaluation are mandatory before production.
 
 The pilot does not establish all-22-language coverage. Expand only after dataset rights and tokenizer support are verified for each language. Raw audio is not written to artifacts; only metrics and prediction text are exported.
