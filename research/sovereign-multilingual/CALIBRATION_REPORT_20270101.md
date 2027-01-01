@@ -240,10 +240,15 @@ The 12-clip pilot was useful for choosing a baseline, but its confidence is limi
 - expected-script letter fraction, per-utterance script-pass rate and empty-output rate;
 - per-utterance WER/CER and reference token/character counts.
 
-IndicConformer benchmark workflow #53165740051:
+Initial IndicConformer benchmark workflow #53165740051:
 https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53165740051
 
-It passed NeMo 2.7.2 installation, pinned adapter checkout, Python compilation and checkpoint-cache restoration. The 50-per-language CTC inference stage is active. No expanded metrics or sample manifest are available yet.
+It passed NeMo 2.7.2 installation, pinned adapter checkout, Python compilation and checkpoint-cache restoration, but the unbounded 200-waveform batch held the CPU inference step for an extended period without visible progress logs. A bounded 8-clip batch implementation was added so duration-sorted utterances are decoded in memory-safe batches, with a progress record after each batch.
+
+The bounded-batch retry is workflow #53168960490:
+https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53168960490
+
+It is rebuilding the verified NeMo environment and will reuse the cached checkpoint. The original run has not yet released its runner; the retry uses a separate concurrency group. No expanded metrics or manifest are available yet.
 
 The paired Whisper workflow was intentionally blocked by its preflight because the frozen manifest had not yet been produced:
 https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53165765002
