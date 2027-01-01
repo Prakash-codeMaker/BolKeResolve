@@ -1,0 +1,78 @@
+name: Freeze exact SOVEREIGN FLEURS benchmark manifest
+
+on:
+  push:
+    branches:
+      - sovereign-multilingual-student-20270101
+    paths:
+      - ".github/workflows/sync-fleurs-benchmark-manifest.yml"
+      - "research/sovereign-multilingual/manifest_sync_trigger.txt"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: sovereign-fleurs-manifest-sync
+  cancel-in-progress: true
+
+jobs:
+  sync-manifest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: sovereign-multilingual-student-20270101
+      - name: Download the completed IndicConformer benchmark artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sovereign-indicconformer-fleurs-50-per-language-53170570209
+          path: ${{ runner.temp }}/indicconformer-200
+          repository: Prakash-codeMaker/BolKeResolve
+          run-id: 53170570209
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify exact manifest and replace repository copy
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("${{ runner.temp }}/indicconformer-200")
+          candidates = list(root.rglob("sample_manifest.json"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected one sample_manifest.json, found {len(candidates)}")
+          source = candidates[0]
+          manifest = json.loads(source.read_text(encoding="utf-8"))
+          expected_revision = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
+          if manifest.get("dataset_revision") != expected_revision:
+              raise SystemExit("Dataset revision mismatch")
+          required = {"as_in", "bn_in", "gu_in", "hi_in"}
+          sample_ids = manifest.get("sample_ids", {})
+          if set(sample_ids) != required:
+              raise SystemExit("Manifest must contain exactly the four target FLEURS configs")
+          for config, ids in sample_ids.items():
+              if len(ids) != 50 or len(set(ids)) != 50:
+                  raise SystemExit(f"{config}: expected 50 unique audio-hash sample IDs")
+              if any(":" not in value for value in ids):
+                  raise SystemExit(f"{config}: IDs must include the audio fingerprint")
+          target = Path("research/sovereign-multilingual/fleurs_benchmark_manifest_50.json")
+          target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps({
+              "dataset_revision": manifest["dataset_revision"],
+              "clips_per_language": {key: len(value) for key, value in sample_ids.items()},
+              "total_clips": sum(map(len, sample_ids.values())),
+              "manifest": str(target),
+          }))
+          PY
+      - name: Commit exact artifact manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add research/sovereign-multilingual/fleurs_benchmark_manifest_50.json
+          if git diff --cached --quiet; then
+            echo "Manifest already matches artifact."
+          else
+            git commit -m "Freeze exact 200-clip FLEURS benchmark manifest"
+            git push origin HEAD:sovereign-multilingual-student-20270101
+          fi
