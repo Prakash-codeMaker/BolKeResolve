@@ -108,9 +108,19 @@ The next work should prioritize a substantially larger, speaker-diverse Indic co
 
 The dataset card lists CC BY 4.0 and supports streaming, but access requires an authenticated Hugging Face token and acceptance of the repository conditions. No acceptance or download has been performed. Before training, verify transcript-field semantics, verification reports and speaker separation. See [INDICVOICES_DATA_AUDIT.md](INDICVOICES_DATA_AUDIT.md) for the data, access, split and license audit.
 
-**IndicConformer first baseline completed:** the AI4Bharat 600M hybrid adapter loads with NeMo 2.7.2, CPU PyTorch and the documented multi-softmax patches. Greedy CTC inference on 12 FLEURS validation clips (3 per target language) completed successfully: **macro WER 13.74%, CER 4.62%, and 100% expected-script fraction**. Per-language WER: Assamese 24.07%, Bengali 15.38%, Gujarati 6.67%, Hindi 8.82%. Model load took 23.92 seconds and the 12-clip decode took 23.86 seconds on the free GitHub CPU runner. [Workflow run](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148) · [Predictions and metrics artifact](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148/artifacts/18410322409).
+**IndicConformer paired baseline completed:** the AI4Bharat 600M hybrid adapter loads with NeMo 2.7.2 and its multi-softmax patches. Greedy CTC inference on 12 FLEURS validation clips (3 per target language) produced **macro WER 13.74%, CER 4.62%, and 100% expected-script fraction**. Per-language WER: Assamese 24.07%, Bengali 15.38%, Gujarati 6.67%, Hindi 8.82%. [IndicConformer workflow](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148) · [Metrics and predictions](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53161431148/artifacts/18410322409).
 
-This is a tiny pilot, not a reliable estimate of deployment performance. The exact 12 clips are now being evaluated with Whisper Small and Base as a paired comparison: [paired run](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53162420983). See [CALIBRATION_REPORT_20270101.md](CALIBRATION_REPORT_20270101.md).
+A paired comparison then evaluated Whisper Small and Base on the exact same 12 sample IDs, with 384-token generation and identical WER/CER normalization:
+
+| Model | Macro WER | Macro CER | Expected-script fraction |
+|---|---:|---:|---:|
+| **IndicConformer 600M** | **13.74%** | **4.62%** | **100%** |
+| Whisper Small | 93.11% | 84.47% | 25% |
+| Whisper Base | 109.72% | 108.44% | 0% |
+
+[Paired Whisper workflow](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53162420983) · [Paired metrics and predictions](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53162420983/artifacts/18410323293).
+
+IndicConformer reduced macro WER by 85.25% versus Whisper Small and 87.48% versus Whisper Base on these exact clips. This is strong enough to stop treating Whisper Small/Base as the foundation for this four-language native-script target. **It is not enough to claim production readiness:** only 3 read-speech clips per language on FLEURS validation were evaluated. No training has yet been performed with IndicVoices or an IndicConformer student. See [CALIBRATION_REPORT_20270101.md](CALIBRATION_REPORT_20270101.md) and [INDICVOICES_DATA_AUDIT.md](INDICVOICES_DATA_AUDIT.md).
 
 Candidates currently under review:
 - [Bodhan AI / AI4Bharat Indic-Transcribe-core](https://huggingface.co/bodhan-ai/indic-transcribe-core): 25 listed languages including this cohort, native-script output; access is gated and the Indic Open Model License has product-hosting and derivative conditions.
