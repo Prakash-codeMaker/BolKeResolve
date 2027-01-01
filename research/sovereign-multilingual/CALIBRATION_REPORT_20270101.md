@@ -117,12 +117,23 @@ The two prompt methods produced identical WER, CER and script profiles for both 
 
 On this sample, Whisper Small's expected-script output was limited to Hindi; Bengali, Assamese and Gujarati output was not in the expected script. Whisper Base had zero expected-script letter fraction across this cohort. Token IDs were checked against the tokenizer: Hindi `<|hi|>` = 50276, Bengali `<|bn|>` = 50302, Assamese `<|as|>` = 50350 and Gujarati `<|gu|>` = 50333. These tokens exist and the explicit prompt route produced no measurable change.
 
-### Run 6: 384-token generation and truncation check — in progress
+### Run 6: 384-token generation and truncation check — completed
 
 - GitHub Actions run: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53141515581
-- This generation-only run increases the cap from 128 to 384, records decoder sequence length for each clip, and flags outputs that reach the cap.
-- It compares the same two prompt styles, both Whisper models, and the same 12-clip FLEURS validation subset. It does not train or read the test split.
-- Setup and diagnostic compilation passed; the generation comparison is still executing on the free CPU runner. No 384-token metrics are available yet.
+- Artifact: https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53141515581/artifacts/18402861415
+- Both generation prompt paths, both models and all 12 FLEURS validation clips were evaluated at 384 new tokens. No training and no held-out test access occurred.
+- The workflow completed successfully and recorded decoder sequence lengths and token-cap hits for every output.
+
+| Model | Macro WER | Macro CER | Expected-script fraction | 384-token cap hits |
+|---|---:|---:|---:|---:|
+| Whisper Small | 100.81% | 85.76% | 25% | 0 / 24 |
+| Whisper Base | 123.80% | 108.06% | 0% | 0 / 24 |
+
+The prompt methods again produced identical outputs and metrics. By language, Whisper Small's WER was Hindi 68.00%, Bengali 103.85%, Assamese 123.08%, and Gujarati 108.33%. Its expected-script fraction remained 100% only for Hindi and 0% for the other three languages. Whisper Base's WER was Hindi 100.00%, Bengali 115.38%, Assamese 108.97%, and Gujarati 170.83%; its expected-script fraction was 0% in all four.
+
+No output reached the 384-token cap. Mean decoder sequence lengths per language ranged from about 62 to 179 tokens for Small and 48 to 167 tokens for Base. Thus, on this sample, the 128-token generation cap was not truncating outputs; raising it to 384 did not improve script correctness and increased macro WER versus the 128-token run by 3.86 pp for Small and 15.63 pp for Base. Small's CER improved by 3.05 pp, while Base's CER was unchanged. These inconsistent changes reinforce that this tiny subset is diagnostic only, not a stable benchmark.
+
+**Conclusion:** a simple decoder-prompt-interface mismatch and a 128-token output ceiling are both unlikely to explain the observed wrong-script outputs on these clips. Whisper Small/Base are currently unsuitable as the student/teacher pair for this four-language native-script target. Stop spending training cycles on this exact pair until a stronger, license-cleared Indic baseline and evaluation pipeline are established.
 
 ### Candidate Indic baselines to review — not integrated
 
@@ -140,6 +151,6 @@ A promising benchmark candidate is [Bodhan AI / AI4Bharat Indic-Transcribe-core]
 - CPU calibration run #3 failed on a 475-token decoder target. The 448-position guard was added and unit-tested.
 - CPU calibration run #4 completed, but adaptation worsened macro validation WER by 1.35 pp and macro test WER by 3.08 pp. Promotion was correctly blocked.
 - Run #5 showed identical results for `language/task` kwargs and explicit decoder prompts at 128 tokens; Whisper Small native-script fraction was 25%, and Base was 0% on the 12-clip sample.
-- Run #6 is checking whether a 384-token budget still truncates outputs; it is active and not yet producing metrics.
+- Run #6 completed a 384-token generation diagnostic: none of 48 outputs reached the cap; expected-script fraction stayed at 25% for Small and 0% for Base. A simple token-cap explanation is unlikely on this sample.
 - No full GPU training has been performed; no adapter has been promoted.
 - No production code, `main` branch, paid compute, gated model access, live deployment or faculty outreach was touched.
