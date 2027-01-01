@@ -77,6 +77,13 @@ def validate_distillation_compatibility(
     }
 
 
+def gradient_accumulation_correction(accumulation_steps: int, window_steps: int) -> float:
+    """Rescale a final partial accumulation window to its true mean."""
+    if accumulation_steps < 1 or window_steps < 1 or window_steps > accumulation_steps:
+        raise ValueError("window_steps must be in [1, accumulation_steps]")
+    return accumulation_steps / window_steps
+
+
 def distillation_loss(
     student_logits: torch.Tensor,
     teacher_logits: torch.Tensor,
