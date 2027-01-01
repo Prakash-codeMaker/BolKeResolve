@@ -1,0 +1,79 @@
+name: SOVEREIGN paired Whisper expanded 200-clip benchmark
+
+on:
+  push:
+    branches:
+      - sovereign-multilingual-student-20270101
+    paths:
+      - "research/sovereign-multilingual/paired_whisper_fleurs_benchmark.py"
+      - "research/sovereign-multilingual/fleurs_benchmark_manifest_50.json"
+      - "research/sovereign-multilingual/evaluation_metrics.py"
+      - ".github/workflows/sovereign-paired-whisper-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sovereign-paired-whisper-benchmark
+  cancel-in-progress: true
+
+jobs:
+  paired-whisper-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: research/sovereign-multilingual/requirements.txt
+      - name: Install CPU PyTorch and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r research/sovereign-multilingual/requirements.txt
+      - name: Restore cached Whisper model weights
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hf
+          key: sovereign-paired-whisper-models-small-base-v1
+      - name: Verify frozen manifest and compile benchmark
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("research/sovereign-multilingual/fleurs_benchmark_manifest_50.json")
+          manifest = json.loads(path.read_text(encoding="utf-8"))
+          required = {"as_in", "bn_in", "gu_in", "hi_in"}
+          if set(manifest.get("sample_ids", {})) != required:
+              raise SystemExit("Manifest must contain exactly as_in, bn_in, gu_in and hi_in")
+          for language, ids in manifest["sample_ids"].items():
+              if len(ids) != 50 or len(set(ids)) != 50:
+                  raise SystemExit(f"{language} must contain exactly 50 unique clip IDs")
+          print("FROZEN_MANIFEST_OK", json.dumps({k: len(v) for k, v in manifest["sample_ids"].items()}))
+          PY
+          python -m py_compile research/sovereign-multilingual/paired_whisper_fleurs_benchmark.py
+          python -m py_compile research/sovereign-multilingual/evaluation_metrics.py
+      - name: Evaluate Whisper Small and Base on exact IndicConformer benchmark clips
+        env:
+          HF_HOME: ${{ runner.temp }}/hf
+        run: |
+          python research/sovereign-multilingual/paired_whisper_fleurs_benchmark.py
+      - name: Upload paired metrics and text predictions only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-paired-whisper-fleurs-50-per-language-${{ github.run_id }}
+          path: outputs/sovereign-paired-whisper-50/
+          if-no-files-found: warn
+          retention-days: 14
