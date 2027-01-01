@@ -79,9 +79,11 @@ For all calibration and diagnostic results, see [CALIBRATION_REPORT_20270101.md]
 
 The first completed Small-to-Base CPU calibration (run #4) executed successfully but **failed the predeclared validation promotion gate**: macro validation WER worsened by 1.35 percentage points, with Bengali and Gujarati each regressing beyond the allowed 2-point language threshold. The adapted student's held-out test WER also worsened, though test data did not control the gate. No adapter has been promoted.
 
-A generation-only diagnostic compares the normal Transformers `language/task` generation arguments with explicit decoder prompt IDs on 12 FLEURS validation clips. At a 128-token cap, the methods produced identical WER/CER and expected-script fractions for both Whisper Small and Base. This makes a simple prompt-interface mismatch unlikely to explain the poor native-script outputs.
+Two generation-only diagnostics compared the normal Transformers `language/task` generation arguments with explicit decoder prompt IDs on the same 12 FLEURS validation clips. The methods produced identical WER/CER and expected-script fractions for both Whisper Small and Base, at both 128 and 384 new tokens.
 
-The extended 384-token diagnostic records per-clip decoder lengths and cap hits to separate remaining truncation from weak language recognition. Run status and artifacts are linked in the calibration report. These CPU runs are diagnostic only; they are not statistically powered benchmarks and do not establish production readiness.
+At 384 tokens, none of the 48 generated outputs reached the cap. Expected-script output remained 25% for Whisper Small and 0% for Base; macro WER worsened to 100.81% and 123.80%, respectively. This makes both a simple prompt-interface mismatch and the 128-token generation ceiling unlikely explanations for the wrong-script outputs on this sample. Do not run more training with this Small/Base pair until a better Indic baseline and evaluation protocol are established.
+
+These CPU runs are diagnostic only; the 12-clip validation sample is too small for reliable quality claims and does not establish production readiness.
 
 To run the prompt and decode-cap diagnostic locally:
 
@@ -89,7 +91,7 @@ To run the prompt and decode-cap diagnostic locally:
 python research/sovereign-multilingual/diagnose_generation.py
 ```
 
-The current diagnostic script uses 384 new tokens and validation clips only. It performs no training and does not access the held-out test split.
+The current diagnostic script uses 384 new tokens and validation clips only. It performs no training and does not access the held-out test split. The completed run is [GitHub Actions run #6](https://github.com/Prakash-codeMaker/BolKeResolve/actions/runs/53141515581).
 
 ## Candidate Indic baselines
 
