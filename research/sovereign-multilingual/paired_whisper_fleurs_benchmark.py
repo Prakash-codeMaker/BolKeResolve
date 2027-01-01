@@ -239,6 +239,7 @@ def main():
         "clips_per_language": 50,
         "sample_manifest": manifest,
         "results": summaries,
+        "paired_whisper_small_minus_base_macro_wer": whisper_pair_delta,
         "note": "Exact same frozen 200-clip manifest as the IndicConformer 50-per-language run.",
     }
     (out_dir / "paired_summary.json").write_text(
